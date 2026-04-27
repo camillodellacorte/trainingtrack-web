@@ -1,0 +1,161 @@
+---
+title: Riferimento vocale
+description: Dettagli sul motore di riconoscimento vocale (Porcupine), keyword, permessi e fallback.
+---
+
+# Riferimento vocale
+
+Pagina di **riferimento tecnico** per il sistema di riconoscimento
+vocale. Per la spiegazione discorsiva di come usare la voce durante un
+allenamento vai a [Guida rapida](/docs/quick-start). Per il flusso
+interno completo (microfono → Porcupine → state machine) vai a
+[Come funziona internamente](/docs/how-it-works).
+
+## Motore: Porcupine
+
+Training Tracker usa **Porcupine** di Picovoice per il riconoscimento
+vocale offline. È una libreria di *wake-word detection*: ascolta in
+continuazione il microfono e si attiva quando riconosce una parola
+chiave fra quelle configurate.
+
+Caratteristiche principali:
+
+- **Funziona offline**. L'audio non viene mai inviato a un server,
+  tutto il riconoscimento avviene in locale sul telefono.
+- **Latenza minima**: meno di 100 ms dalla parola pronunciata alla
+  callback ricevuta nel codice Dart.
+- **Robustezza**: il modello è stato addestrato su voci e ambienti
+  rumorosi, funziona bene anche in palestra con musica di fondo.
+- **Privacy**: l'audio non lascia mai il dispositivo. È un punto
+  importante per il GDPR e per la fiducia dell'utente.
+
+## Keyword supportate
+
+Due keyword **pre-addestrate** disponibili nel piano gratuito di
+Picovoice:
+
+| Parola | Effetto |
+|---|---|
+| `start` | Avvia / avanza la serie successiva (equivalente a swipe verso l'alto) |
+| `stop` | Ferma la serie corrente (equivalente a swipe verso il basso) |
+
+Le keyword sono in **inglese** perché il modello built-in di Picovoice
+per l'italiano non è disponibile nel piano gratuito. È tecnicamente
+possibile addestrare keyword personalizzate ("inizia", "ferma") ma è
+fuori scope MVP.
+
+## Lifecycle del listener
+
+Il listener Porcupine è attivo **solo** quando l'utente è nelle
+schermate *Esecuzione serie* o *Recupero*. Quando entra in queste
+schermate viene istanziato e avviato:
+
+```dart
+_porcupine = await PorcupineManager.fromBuiltInKeywords(
+  accessKey: ENV.porcupineAccessKey,
+  keywords: [BuiltInKeyword.START, BuiltInKeyword.STOP],
+  keywordCallback: _onKeywordDetected,
+);
+await _porcupine!.start();
+```
+
+Quando l'utente esce dalle schermate di esecuzione, il listener viene
+fermato e rilasciato (`stop()` + `dispose()`). Questa scelta ha due
+motivi:
+
+1. **Risparmio batteria**: il microfono attivo consuma corrente.
+2. **Privacy minimization**: il microfono è acceso solo quando serve.
+3. **Evitare trigger accidentali** durante la creazione di workout o
+   altre interazioni di configurazione.
+
+## Indicatore di stato (MicBadge)
+
+In alto a destra delle schermate di esecuzione e recupero c'è un
+piccolo badge che mostra lo stato del microfono:
+
+- **LISTENING** (verde lime, pallino pulsante) → il microfono è attivo
+  e Porcupine sta ascoltando.
+- **IN ATTESA** (grigio, pallino fisso) → il microfono è temporaneamente
+  inattivo (per esempio durante una transizione di schermata).
+
+Quando viene riconosciuta una keyword, il `MicBadge` lampeggia in
+colore corallo per ~150 ms come conferma visiva. Contemporaneamente
+viene attivato `HapticFeedback.mediumImpact()`.
+
+## Permessi runtime
+
+Al primo ingresso in esecuzione, l'app richiede il permesso
+`RECORD_AUDIO` tramite la libreria `permission_handler`:
+
+```dart
+final status = await Permission.microphone.request();
+if (status.isGranted) {
+  await _voiceService.start();
+}
+```
+
+**Caso permesso negato**: il voice non si avvia ma tutti i gesti
+restano pienamente utilizzabili come fallback. L'utente può comunque
+completare l'allenamento usando solo gli swipe.
+
+**Caso permesso negato permanentemente** (l'utente ha selezionato
+"Non chiedere più"): l'app mostra un messaggio in basso che invita
+ad attivare il permesso dalle impostazioni di Android.
+
+## Fallback se Porcupine non si inizializza
+
+In alcuni scenari Porcupine può non avviarsi correttamente:
+
+- **API key mancante o non valida** (l'access key di Picovoice è
+  legata all'account di sviluppo).
+- **Device non supportato** (architetture rare).
+- **Errore di inizializzazione del modello**.
+
+In tutti questi casi il `VoiceService` cattura l'eccezione, **logga
+silenziosamente l'errore**, e mette il `MicBadge` in stato "IN
+ATTESA" senza mostrare crash o errori invasivi all'utente. I gesti
+restano funzionanti.
+
+Codice di fallback semplificato:
+
+```dart
+try {
+  await _porcupine!.start();
+  state = VoiceState.listening;
+} catch (e) {
+  state = VoiceState.unavailable;
+  // i gesti continuano a funzionare normalmente
+}
+```
+
+## Configurazione dell'access key
+
+L'access key di Picovoice viene iniettata al build tramite
+`--dart-define`:
+
+```bash
+flutter build apk --dart-define=PORCUPINE_ACCESS_KEY=xyz_la_tua_key
+```
+
+Nell'app è letta tramite:
+
+```dart
+const String porcupineAccessKey = String.fromEnvironment(
+  'PORCUPINE_ACCESS_KEY',
+);
+```
+
+La key non è hardcoded nel codice né checkata su git. Per la demo
+all'interrogazione viene compilata una build APK con la key valida.
+
+## Limiti del piano gratuito
+
+Picovoice rilascia gratuitamente l'access key per progetti personali e
+prototipi, con limiti:
+
+- Numero massimo di utenti attivi al mese (tipicamente sufficiente per
+  un progetto scolastico).
+- Solo keyword pre-addestrate (non si possono creare keyword custom da
+  free tier).
+
+Per Training Tracker il piano gratuito è più che sufficiente.

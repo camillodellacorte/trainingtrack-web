@@ -1,0 +1,39 @@
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+
+@source "../node_modules/fumadocs-ui/dist/**/*.js";
+
+@theme {
+  --color-bg: #000000;
+  --color-surface: #1c1c1e;
+  --color-text: #ffffff;
+  --color-text-muted: #8e8e93;
+  --color-danger: #fc3d5e;
+  --color-positive: #d7fe4a;
+
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+
+  --tracking-caps: 0.15em;
+
+  --text-display: clamp(3rem, 8vw, 6rem);
+  --text-display--line-height: 1;
+  --text-display--letter-spacing: -0.04em;
+  --text-display--font-weight: 900;
+}
+
+html,
+body {
+  background: #000;
+  color: #fff;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100vh;
+}
+
+::selection {
+  background: #d7fe4a;
+  color: #000;
+}

@@ -1,0 +1,486 @@
+---
+title: FAQ d'esame
+description: Le domande più probabili dell'interrogazione, con risposte sintetiche pronte. Da rileggere all'ultimo minuto.
+---
+
+# FAQ d'esame
+
+Questa pagina raccoglie le **domande più probabili** che il professore
+potrebbe fare durante l'interrogazione, organizzate per categoria. Le
+risposte sono **sintetiche** (3-6 righe), pensate per essere ripetute a
+voce. Ogni domanda ha anche un link al capitolo dove trovi
+l'approfondimento completo, nel caso il professore chiedesse "spiegami
+meglio".
+
+## Indice rapido
+
+- [Concetti generali del progetto](#concetti-generali)
+- [Flutter e l'app](#flutter-e-lapp)
+- [Riverpod e gestione dello stato](#riverpod-e-gestione-dello-stato)
+- [Database e modello dati](#database-e-modello-dati)
+- [Supabase e backend](#supabase-e-backend)
+- [Sicurezza](#sicurezza)
+- [Voce e gesti](#voce-e-gesti)
+- [Architettura e qualità del codice](#architettura-e-qualità-del-codice)
+
+---
+
+## Concetti generali
+
+### Q1. In due righe, cos'è Training Tracker?
+
+Un'app mobile (Android) per atleti che traccia gli allenamenti in
+palestra, controllabile **senza toccare lo schermo** grazie a gesti
+ampi e comandi vocali offline. Ha un backend cloud (Supabase) per
+salvare i dati e una documentazione tecnica online.
+
+### Q2. Perché un'app del genere? Qual è il problema risolto?
+
+Quando ti alleni hai le mani occupate, sudate, magari sporche di
+magnesite. Le app esistenti hanno bottoncini piccoli, menu nidificati,
+sono scomode. Training Tracker risolve il problema con interazioni
+ampie (long press, swipe) e voce, così l'utente non deve interrompere
+l'allenamento.
+
+### Q3. Su quali piattaforme funziona?
+
+Per ora solo **Android**. È stata sviluppata con Flutter, quindi è
+**potenzialmente cross-platform**: con un piccolo lavoro aggiuntivo
+si potrebbe pubblicare anche per iOS.
+
+### Q4. Quante "parti" ha il progetto?
+
+Tre: l'**app Flutter** (Android), il **backend Supabase** (cloud
+PostgreSQL + auth), e il **sito Next.js su Vercel** (landing +
+documentazione). Sono indipendenti e comunicano solo dove serve
+(l'app parla con Supabase, il sito è autonomo).
+
+→ Approfondimento: [Benvenuto](/docs/) e [Architettura](/docs/architecture)
+
+---
+
+## Flutter e l'app
+
+### Q5. Cos'è Flutter?
+
+Un framework di Google per costruire app mobili. Si scrive in
+**Dart**. Il vantaggio principale è che con un solo codice si possono
+generare app per Android e iOS. La sua filosofia è "tutto è un widget":
+ogni elemento UI è un mattoncino componibile.
+
+### Q6. Cos'è un widget in Flutter?
+
+Un widget è un mattoncino dell'interfaccia utente: può essere un
+elemento semplice (un testo, un bottone) o composto (una schermata
+intera). I widget sono **immutabili**: quando lo stato cambia, non si
+modifica il widget esistente, se ne crea uno nuovo. Flutter è
+ottimizzato per fare questo in modo efficiente.
+
+### Q7. Differenza fra `StatelessWidget` e `StatefulWidget`?
+
+Un `StatelessWidget` non ha stato interno: data la stessa
+configurazione, disegna sempre lo stesso output. Un `StatefulWidget`
+ha uno stato interno (un campo `State`) che può cambiare nel tempo,
+provocando il ridisegno del widget. Esempio: un testo statico è
+stateless, un cronometro è stateful.
+
+### Q8. Perché avete scelto Flutter e non React Native?
+
+Flutter ha prestazioni più costanti perché compila il codice
+direttamente in linguaggio nativo, senza usare un *bridge* JavaScript
+↔ nativo come fa React Native. Inoltre Flutter è stato un **requisito
+del progetto scolastico**.
+
+→ Approfondimento: [Stack tecnologico](/docs/tech-stack)
+
+---
+
+## Riverpod e gestione dello stato
+
+### Q9. Cos'è lo "stato" di un'app?
+
+Tutte le informazioni che cambiano nel tempo durante l'uso: chi è
+loggato, qual è il valore del cronometro, qual è la lista degli
+allenamenti scaricata, qual è la serie corrente in esecuzione.
+
+### Q10. Perché serve una libreria di state management?
+
+Senza una libreria, lo stato dovrebbe essere passato manualmente da un
+widget all'altro, e questo diventa rapidamente ingestibile. Una
+libreria come Riverpod centralizza lo stato in oggetti chiamati
+*provider*, e i widget si "iscrivono" ai provider che li interessano.
+Quando lo stato cambia, i widget iscritti si ridisegnano da soli.
+
+### Q11. Cos'è esattamente un provider?
+
+Un provider è un oggetto che espone un valore (lo stato) o un servizio
+(per esempio una repository). Si dichiara una volta sola e Riverpod si
+occupa di crearlo, condividerlo fra i widget, e distruggerlo quando
+non serve più.
+
+### Q12. Differenza tra `Provider`, `StateProvider`, `Notifier`?
+
+- `Provider` espone un valore costante o un servizio (per esempio una
+  repository).
+- `StateProvider` espone un valore semplice modificabile (per esempio
+  un booleano).
+- `Notifier` espone uno stato complesso con metodi che lo modificano
+  (per esempio l'`AuthNotifier` che ha `signIn`, `signOut`).
+
+### Q13. Perché Riverpod e non `setState`?
+
+`setState` funziona solo all'interno di un singolo widget. Se due
+schermate diverse devono condividere uno stato, `setState` non basta.
+Riverpod gestisce stato condiviso in modo type-safe e testabile.
+
+→ Approfondimento: [Architettura](/docs/architecture)
+
+---
+
+## Database e modello dati
+
+### Q14. Cos'è un database relazionale?
+
+Un database in cui i dati sono organizzati in **tabelle** (righe e
+colonne) collegate fra loro da **chiavi**. Le relazioni si esprimono
+con chiavi esterne (`foreign key`) e si interrogano con il linguaggio
+**SQL**. È il modello dominante per dati strutturati con relazioni
+chiare.
+
+### Q15. Cos'è una chiave primaria?
+
+Una colonna (o un insieme di colonne) che identifica univocamente
+ogni riga di una tabella. In Training Tracker tutte le chiavi
+primarie sono UUID generati casualmente.
+
+### Q16. Cos'è una chiave esterna?
+
+Una colonna che fa riferimento alla chiave primaria di un'altra
+tabella, creando una relazione fra le due. Esempio:
+`workouts.user_id` punta a `auth.users.id`.
+
+### Q17. Cos'è un UUID e perché lo usate?
+
+Un UUID è una stringa di 36 caratteri (es.
+`a1b2c3d4-e5f6-7890-abcd-ef1234567890`) generata casualmente, con
+probabilità praticamente zero di duplicati. È utile perché si può
+**generare offline**, senza dover chiedere al database "qual è il
+prossimo numero libero". Fondamentale per la nostra coda di scritture
+offline.
+
+### Q18. Cos'è la normalizzazione?
+
+È il principio di **non duplicare i dati**. Se l'esercizio "Squat"
+appare in 100 workout diversi, non lo memorizzo 100 volte: lo
+memorizzo una volta sola in `exercises` e gli altri lo riferiscono via
+`exercise_id`. Vantaggi: meno spazio, aggiornamenti propagati
+automaticamente, meno rischio di incoerenze.
+
+### Q19. Quante tabelle ha il vostro database?
+
+Sette: `exercises` (libreria condivisa), `workouts`, `sections`,
+`workout_exercises`, `planned_sets` (queste cinque sono la
+"pianificazione"), `workout_sessions`, `executed_sets` (queste due
+sono lo "storico").
+
+### Q20. Cos'è un vincolo `CHECK`?
+
+Una regola che il database fa rispettare automaticamente per ogni
+riga. Esempio: in `planned_sets` c'è un CHECK che impone esattamente
+uno tra `target_reps`, `target_seconds`, `target_meters` non-null.
+Protegge l'integrità dei dati anche da bug dell'app.
+
+### Q21. Cos'è `ON DELETE CASCADE`?
+
+Una regola sulle chiavi esterne: quando si cancella la riga "padre",
+si cancellano automaticamente anche le righe "figlie" che la
+referenziano. Esempio: cancellare un `workout` cancella in cascata
+tutte le sue `sections`, `workout_exercises`, `planned_sets`.
+
+### Q22. Cos'è `ON DELETE SET NULL` e perché lo usate per le sessioni?
+
+Quando si cancella la riga padre, le righe figlie restano vive ma il
+loro riferimento al padre viene messo a `null`. In Training Tracker,
+`workout_sessions.workout_id` è `ON DELETE SET NULL`: se l'utente
+cancella un workout, le sessioni di allenamento già fatte
+sopravvivono nello storico (col nome conservato in
+`workout_name_snapshot`).
+
+→ Approfondimento: [Modello dati](/docs/data-model)
+
+---
+
+## Supabase e backend
+
+### Q23. Cos'è Supabase?
+
+Un servizio cloud nella categoria Backend-as-a-Service: ti dà già
+pronti database (PostgreSQL), autenticazione, storage e API. Ti
+risparmia di scrivere e mantenere un server da zero. Si auto-presenta
+come "alternativa open-source a Firebase".
+
+### Q24. Differenza fra Supabase e Firebase?
+
+Supabase usa **PostgreSQL** (database relazionale, SQL), Firebase
+usa **Firestore** (database non-relazionale a documenti, NoSQL). Per
+dati relazionali come i nostri (workout → sezioni → esercizi → serie),
+Postgres è più naturale. Inoltre Supabase è open-source e
+self-hostable.
+
+### Q25. Come gestite le migrazioni del database?
+
+Con la **Supabase CLI**. Ogni modifica allo schema (creazione tabella,
+aggiunta colonna, modifica policy RLS) è un file SQL numerato in
+`supabase/migrations/`. Il comando `supabase db push` applica le
+migrazioni in ordine cronologico al database remoto.
+
+### Q26. Cos'è una *migration*?
+
+Un file SQL versionato che descrive una modifica allo schema del
+database. Le migrazioni sono ordinate (per timestamp nel nome) e
+applicate in sequenza, così il database remoto e quello locale di
+sviluppo rimangono sempre allineati.
+
+### Q27. Cos'è la libreria `seed.sql`?
+
+Un file SQL che popola il database con dati iniziali. Nel nostro caso
+contiene gli `INSERT` dei 30 esercizi della libreria condivisa.
+
+→ Approfondimento: [Stack tecnologico](/docs/tech-stack)
+
+---
+
+## Sicurezza
+
+### Q28. Come sono salvate le password?
+
+**Mai in chiaro**. Supabase salva l'**hash bcrypt** della password.
+L'hash è il risultato di una funzione matematica deterministica e
+irreversibile: dato l'hash non si può tornare alla password. Anche se
+il database venisse rubato, le password resterebbero protette.
+
+### Q29. Perché bcrypt e non SHA-256?
+
+SHA-256 è velocissimo (milioni di hash al secondo), e questo aiuta gli
+attaccanti negli attacchi a forza bruta. **Bcrypt è apposta lento**
+(decine di millisecondi per hash): non si nota nel login normale, ma
+rende impraticabili gli attacchi che provano milioni di password al
+secondo.
+
+### Q30. Cos'è un JWT?
+
+Un JSON Web Token: una stringa firmata crittograficamente che il
+server consegna all'utente dopo il login. L'app la include in ogni
+richiesta successiva per provare la propria identità. È diviso in tre
+parti (header, payload, firma) separate da punti.
+
+### Q31. Cos'è la Row Level Security (RLS)?
+
+Una funzionalità di PostgreSQL che permette di definire regole
+**direttamente nel database** per filtrare automaticamente le righe
+in base all'utente che fa la query. In Training Tracker ogni tabella
+ha policy che impongono "vedi solo le tue righe". Anche se l'app
+dimenticasse il filtro `user_id`, il database lo applica
+automaticamente.
+
+### Q32. Esempio di policy RLS?
+
+Sulla tabella `workouts`:
+
+```sql
+create policy workouts_select_own on workouts
+  for select to authenticated
+  using (user_id = (select auth.uid()));
+```
+
+Significa: gli utenti autenticati possono vedere solo le righe in cui
+`user_id` è uguale al loro id.
+
+### Q33. Cos'è HTTPS e perché lo usate?
+
+HTTPS è la versione cifrata di HTTP. I dati in transito fra app e
+server vengono cifrati con TLS, in modo che nessuno (operatore di
+rete, attaccante sulla WiFi pubblica) possa intercettarli. Tutte le
+chiamate a Supabase passano da HTTPS.
+
+### Q34. Cosa succede ai miei dati se cancello l'account?
+
+Vengono cancellati a cascata tutti i miei workout, sezioni, esercizi,
+sessioni, serie. Non resta nessuna traccia dei miei dati personali nel
+database. Solo la libreria condivisa `exercises` rimane, ma non
+contiene dati miei.
+
+→ Approfondimento: [Sicurezza e privacy](/docs/security-privacy)
+
+---
+
+## Voce e gesti
+
+### Q35. Cos'è Porcupine?
+
+Una libreria di **wake-word detection** sviluppata da Picovoice. Gira
+un piccolo modello di machine learning **direttamente sul telefono**
+(offline) e si attiva quando sente parole specifiche. Noi usiamo
+"start" e "stop".
+
+### Q36. Perché Porcupine e non Google Speech-to-Text?
+
+Tre motivi: **offline** (funziona senza internet), **privacy** (l'audio
+non lascia mai il telefono), **latenza minima** (il riconoscimento è
+istantaneo, &lt;100ms). Google Speech avrebbe richiesto rete, latenza
+1-2s, e l'invio dell'audio ai loro server.
+
+### Q37. Come riconoscete i gesti?
+
+Tramite il widget `GestureDetector` di Flutter, che fornisce callback
+come `onLongPressStart`, `onVerticalDragEnd`, `onHorizontalDragEnd`,
+`onTapUp`. Le soglie (delta in pixel + velocità) sono definite in
+`lib/core/gesture/thresholds.dart`. Un gesto richiede sia delta che
+velocità sopra soglia, per evitare trigger accidentali.
+
+### Q38. Quali gesti supporta l'app?
+
+Cinque: **long press 5s** (avvio allenamento), **swipe su** (avanza
+serie), **swipe giù** (ferma serie), **swipe destra→sinistra** (skip
+serie con motivo), **tap nel terzo sinistro** (torna indietro per
+correggere).
+
+### Q39. Come gestite il permesso del microfono?
+
+Tramite la libreria `permission_handler`. Il permesso viene richiesto
+**al primo ingresso nella schermata di esecuzione**, non all'avvio
+dell'app. Se l'utente nega il permesso, i comandi vocali sono
+disattivati ma i gesti funzionano comunque (fallback).
+
+→ Approfondimento: [Riferimento gesti](/docs/gesture-reference) e
+[Riferimento vocale](/docs/voice-reference)
+
+---
+
+## Architettura e qualità del codice
+
+### Q40. Com'è organizzato il codice?
+
+In tre **strati**: Presentation (widget Flutter), Logic (provider
+Riverpod), Data (repository che parlano con Supabase o Drift). Le
+sei feature dell'app (`auth`, `workouts`, `library`, `execution`,
+`history`, `summary`) hanno ciascuna le proprie sottocartelle
+`data/`, `domain/`, `presentation/`. Le componenti trasversali stanno
+in `core/`.
+
+### Q41. Cos'è un'architettura "feature-first"?
+
+Una scelta di organizzazione del codice in cui ogni cartella raccoglie
+**tutto** ciò che riguarda una funzionalità (schermate, logica,
+repository), invece di raggruppare per tipo (tutte le schermate in
+una cartella, tutti i repository in un'altra). Vantaggio: per
+modificare una feature apri una sola cartella.
+
+### Q42. Cosa fa l'app se perdo connessione internet durante un allenamento?
+
+I dati vengono salvati su un **database SQLite locale** (libreria
+Drift) in una tabella `pending_writes`. Un *sync worker* in background
+ascolta lo stato della rete (`connectivity_plus`); appena la
+connessione torna, svuota la coda inviando le righe a Supabase. Per
+l'utente la cosa è trasparente.
+
+### Q43. Cos'è una *state machine* e dove la usate?
+
+È una struttura dati che modella un processo come un insieme di
+**stati** e **transizioni** ammesse fra di essi. La usiamo
+nell'esecuzione di un allenamento: stati come "Esecuzione Serie N",
+"Recupero Serie N", "Resoconto Finale", e regole su come passare da
+uno all'altro. Vive in `lib/features/execution/presentation/execution_notifier.dart`.
+
+### Q44. Avete scritto i test? Quali?
+
+Sì, ma in modo mirato per via dei tempi: **widget test** sui
+componenti critici (`LongPressRadial`, `ExecutionTimer`, `RestTimer`,
+`SetInputForm`), **integration test** sul golden path (login → crea
+workout → esegui → resoconto), **test SQL** sulle policy RLS
+(`supabase/tests/rls_check.sql`).
+
+### Q45. Cos'è una repository nel vostro progetto?
+
+Una classe il cui unico compito è **leggere e scrivere dati** dal
+backend. Per esempio `WorkoutsRepository` ha metodi come `fetchAll()`,
+`save(workout)`, `delete(id)`. La logica dell'app non parla mai
+direttamente con Supabase: passa sempre per una repository. Questo
+isola il resto del codice dai dettagli del backend.
+
+### Q46. Cos'è il pattern *Single Source of Truth*?
+
+Per ogni pezzo di stato, esiste **un solo posto canonico** dove vive.
+Per esempio la lista degli allenamenti vive nel `workoutListNotifier`:
+tutti i widget che la mostrano la leggono da lì, nessuno tiene una
+copia separata. Quando cambia, tutti i widget si aggiornano insieme.
+
+### Q47. Differenza fra dati immutabili e mutabili?
+
+Un dato immutabile, una volta creato, non si può più modificare: se
+serve un valore diverso, si crea un nuovo oggetto. In Training Tracker
+i modelli (Workout, Section, ...) sono immutabili grazie alla
+libreria `freezed`. Vantaggio: niente bug da modifiche accidentali,
+codice più prevedibile, più facile fare confronti per il `==`.
+
+### Q48. Hai citato `go_router`. A cosa serve?
+
+È la libreria che gestisce la **navigazione fra schermate**. Definisce
+le rotte (`/login`, `/home`, `/workout/:id`) in un file di
+configurazione (`app_router.dart`) e applica regole di redirect
+basate sull'autenticazione (es. se non sei loggato vai a `/login`).
+
+### Q49. Quale parte del progetto è la più "complicata"?
+
+Probabilmente la **state machine dell'esecuzione**: deve gestire molti
+stati (esecuzione, recupero, skip, fine sezione, fine workout), molti
+input (gesti, voce, fine timer, tap di correzione), e mantenere uno
+stack delle transizioni per permettere il "torna indietro". Sta in
+`features/execution/`.
+
+### Q50. Se dovessi rifare il progetto, cosa cambieresti?
+
+Una risposta possibile (adattabile): aggiungerei la creazione di
+**esercizi custom** (oltre ai 30 della libreria), grafici di
+progressione nel tempo (volume sollevato per esercizio,
+miglioramento delle ripetizioni), e supporto multilingua per i
+comandi vocali. Per ora sono tutti **out of scope** del MVP per via
+del tempo.
+
+---
+
+## Tre risposte da memorizzare alla perfezione
+
+Se hai poco tempo per ripassare, queste tre sono le più probabili.
+
+### "Spiegami in tre minuti com'è fatta l'app"
+
+> Training Tracker è un'app Flutter per Android divisa in tre strati:
+> Presentation (widget), Logic (provider Riverpod) e Data (repository).
+> Le funzionalità sono organizzate per feature: auth, workouts,
+> library, execution, history, summary. Comunica con un backend
+> Supabase via HTTPS, usando un client SDK ufficiale. Per il
+> riconoscimento vocale offline usa Porcupine, e per la coda offline
+> ha un database locale Drift basato su SQLite.
+
+### "Come è protetta la sicurezza dei dati?"
+
+> Su quattro livelli. Primo, HTTPS cifra ogni comunicazione fra app e
+> server. Secondo, l'autenticazione usa email + password gestite da
+> Supabase Auth, con JWT firmati per le richieste successive. Terzo,
+> le password sono salvate come hash bcrypt, mai in chiaro. Quarto,
+> ogni tabella del database ha policy di Row Level Security che
+> filtrano le righe in base all'utente loggato: anche se l'app
+> dimenticasse il filtro, il database restituisce solo le righe
+> dell'utente. È difesa in profondità.
+
+### "Cosa succede se durante un allenamento perdo connessione?"
+
+> Niente di drammatico. La repository di sessione controlla lo stato
+> della connessione: se c'è internet scrive su Supabase, se non c'è
+> scrive in una tabella `pending_writes` di SQLite locale. Un sync
+> worker in background ascolta i cambi di stato della rete; appena
+> torna la connessione, svuota la coda inviando le righe a Supabase.
+> L'utente non si accorge di niente, e il sistema tollera anche crash
+> dell'app (i dati restano persistenti su SQLite fino a sync
+> avvenuto).

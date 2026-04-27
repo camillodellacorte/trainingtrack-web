@@ -1,0 +1,384 @@
+---
+title: Come funziona internamente
+description: Cosa succede dietro le quinte quando l'utente esegue un'azione concreta. Dal tocco sullo schermo al database e ritorno, passo per passo.
+---
+
+# Come funziona internamente
+
+Nei capitoli precedenti abbiamo visto **cosa fa l'app** dal punto di
+vista dell'utente, e **com'è organizzato il codice** in tre strati
+(Presentation, Logic, Data). Adesso uniamo le due cose: prendiamo
+un'azione concreta dell'utente e seguiamola attraverso tutti gli
+strati, fino al database e ritorno.
+
+Capire questo flusso è fondamentale: il professore quasi sicuramente
+chiederà "**ma cosa succede esattamente quando l'utente clicca/tocca
+qui?**".
+
+## Caso 1 — L'utente fa login
+
+Scenario: l'utente apre l'app per la prima volta, vede la schermata
+di login, scrive email e password, tocca *Accedi*.
+
+### Step 1: il widget cattura l'evento
+
+L'utente tocca il bottone *Accedi*. In `lib/features/auth/presentation/login_screen.dart`
+c'è un widget che, sul `onPressed`, chiama il notifier Riverpod:
+
+```dart
+ElevatedButton(
+  onPressed: () {
+    ref.read(authNotifierProvider.notifier)
+       .signIn(email: _emailCtrl.text, password: _pwdCtrl.text);
+  },
+  child: const Text('Accedi'),
+)
+```
+
+A questo punto il widget **non sa più nulla** di cosa succede: ha
+delegato tutto al Logic Layer.
+
+### Step 2: il notifier coordina la logica
+
+In `lib/features/auth/presentation/auth_notifier.dart` il notifier
+riceve la chiamata `signIn(...)`. La sua funzione è:
+
+1. Mettere lo stato in "caricamento" (così la UI mostra uno spinner).
+2. Chiamare il **repository**, che è il pezzo che parla con Supabase.
+3. In base al risultato (successo o errore) aggiornare lo stato.
+
+```dart
+Future<void> signIn({required String email, required String password}) async {
+  state = const AuthState.loading();
+  try {
+    final session = await _repository.signIn(email, password);
+    state = AuthState.authenticated(session.user);
+  } catch (e) {
+    state = AuthState.error(e.toString());
+  }
+}
+```
+
+### Step 3: il repository chiama Supabase
+
+In `lib/features/auth/data/auth_repository.dart` il repository
+delega al servizio Supabase:
+
+```dart
+Future<Session> signIn(String email, String password) async {
+  final response = await _supabase.auth.signInWithPassword(
+    email: email,
+    password: password,
+  );
+  return response.session!;
+}
+```
+
+Sotto il cofano, `signInWithPassword` manda una richiesta HTTPS al
+server Supabase. Il server controlla che email e password siano
+corrette (la password viene confrontata con il suo *hash* salvato nel
+database, mai in chiaro), e restituisce un **JWT** (JSON Web Token):
+un piccolo pacchetto crittografico che l'app userà per dimostrare
+"sono questo utente" nelle richieste successive.
+
+### Step 4: la UI si ridisegna automaticamente
+
+Quando il notifier aggiorna lo stato a `AuthState.authenticated(...)`,
+tutti i widget che ascoltano `authNotifierProvider` si **ridisegnano
+automaticamente**. In particolare, `splash_screen.dart` ha una logica
+di redirect basata sullo stato:
+
+- Se `AuthState.authenticated` → vai a `/home`.
+- Se `AuthState.error` → resta sul login mostrando un toast con
+  l'errore.
+
+Il routing è gestito da `go_router` nel file
+`lib/core/router/app_router.dart`.
+
+### Diagramma di sequenza
+
+```text
+Utente              LoginScreen          AuthNotifier         AuthRepository       Supabase
+  │                      │                    │                     │                  │
+  │── tap "Accedi" ─────▶│                    │                     │                  │
+  │                      │── signIn(...) ────▶│                     │                  │
+  │                      │                    │── signIn(...) ─────▶│                  │
+  │                      │                    │                     │── HTTPS POST ───▶│
+  │                      │                    │                     │                  │ (verifica hash)
+  │                      │                    │                     │◀── JWT ──────────│
+  │                      │                    │◀── Session ─────────│                  │
+  │                      │                    │                     │                  │
+  │                      │ (state cambia →    │                     │                  │
+  │                      │  ridisegno)        │                     │                  │
+  │◀── redirect /home ───│                    │                     │                  │
+```
+
+---
+
+## Caso 2 — L'utente registra una serie con la voce
+
+Scenario molto più interessante: l'utente sta eseguendo un allenamento,
+è in pausa di recupero. Pronuncia ad alta voce "**start**" per
+anticipare la serie successiva.
+
+Questo caso coinvolge **quasi tutti** i pezzi del progetto.
+
+### Step 1: il microfono cattura l'audio
+
+Quando l'utente entra nella schermata di esecuzione, in
+`lib/core/voice/voice_service.dart` viene avviato Porcupine:
+
+```dart
+_porcupine = await PorcupineManager.fromBuiltInKeywords(
+  accessKey: ENV.porcupineAccessKey,
+  keywords: [BuiltInKeyword.START, BuiltInKeyword.STOP],
+  keywordCallback: _onKeywordDetected,
+);
+await _porcupine!.start();
+```
+
+Da questo momento Porcupine **ascolta in continuazione** il microfono.
+Funziona tutto **in locale** sul telefono: l'audio non viene mai
+mandato a un server.
+
+### Step 2: Porcupine riconosce la keyword
+
+L'utente dice "start". Porcupine, che gira un piccolo modello di
+machine learning ottimizzato per dispositivi mobili, riconosce la
+parola e chiama il `keywordCallback` con l'indice della keyword
+trovata (`0` per "start", `1` per "stop").
+
+Il `voice_service` espone questo evento come uno **stream** di
+`VoiceCommand`:
+
+```dart
+void _onKeywordDetected(int idx) {
+  _commandsController.add(idx == 0 ? VoiceCommand.start : VoiceCommand.stop);
+}
+```
+
+### Step 3: il notifier dell'esecuzione reagisce
+
+In `lib/features/execution/presentation/execution_notifier.dart` c'è
+un'iscrizione allo stream del voice service:
+
+```dart
+_voiceSubscription = _voiceService.commands.listen((cmd) {
+  if (cmd == VoiceCommand.start) {
+    _advanceToNextSet();
+  } else if (cmd == VoiceCommand.stop) {
+    _stopCurrentSet();
+  }
+});
+```
+
+`_advanceToNextSet()` chiama la **state machine** che gestisce le
+transizioni dell'esecuzione: dato lo stato corrente (siamo in
+recupero della serie 3), calcola il prossimo stato (siamo
+nell'esecuzione della serie 4).
+
+### Step 4: viene salvata la serie 3 (quella appena conclusa)
+
+Prima di passare alla serie successiva, la state machine deve **salvare
+i dati della serie appena conclusa**: actual reps, actual load, etc.,
+che l'utente ha inserito nel form durante il recupero.
+
+Il notifier chiama `_executionRepository.saveExecutedSet(...)`, definito
+in `lib/features/execution/data/sessions_repository.dart`:
+
+```dart
+Future<void> saveExecutedSet(ExecutedSet set) async {
+  if (await _connectivity.isOnline) {
+    await _supabase.from('executed_sets').insert(set.toJson());
+  } else {
+    await _offlineQueue.enqueue(
+      operation: 'insert_executed_set',
+      payload: set.toJson(),
+    );
+  }
+}
+```
+
+Ecco la magia della **coda offline**: la repository controlla la
+connessione. Se c'è internet scrive direttamente su Supabase. Se non
+c'è scrive nella tabella `pending_writes` di SQLite locale.
+
+### Step 5: la UI si aggiorna
+
+Lo stato dell'esecuzione cambia: ora siamo nell'esecuzione della
+serie 4. Tutti i widget che ascoltano `executionNotifierProvider` si
+ridisegnano: il cronometro torna a `00:00`, il numero della serie
+sale, la barra di progresso avanza.
+
+L'utente sente anche una **vibrazione media** (`HapticFeedback.mediumImpact()`)
+e vede il `MicBadge` lampeggiare colore corallo per un istante, segno
+che il comando vocale è stato riconosciuto.
+
+### Step 6 (in background): la coda si svuota da sola
+
+Se la serie 3 era stata salvata in locale (nessuna connessione), il
+**sync worker** in `lib/core/offline_queue/sync_worker.dart` aspetta
+il prossimo evento `Connectivity().onConnectivityChanged` con stato
+"online". Quando la connessione torna:
+
+```dart
+_connectivity.onConnectivityChanged.listen((status) async {
+  if (status.isOnline) {
+    await _drainQueue();
+  }
+});
+
+Future<void> _drainQueue() async {
+  final pending = await _db.pendingWritesDao.getAll();
+  for (final w in pending) {
+    try {
+      await _supabase.from(w.targetTable).insert(w.payload);
+      await _db.pendingWritesDao.delete(w.id);
+    } catch (e) {
+      // retry esponenziale
+    }
+  }
+}
+```
+
+Il worker prende ogni riga in `pending_writes`, prova a inviarla a
+Supabase, e se ci riesce la cancella dalla coda locale. In caso di
+errore lascia la riga e ritenta dopo (con un meccanismo di retry
+esponenziale: 1s, 2s, 4s, 8s, ...).
+
+### Diagramma di sequenza completo
+
+```text
+Utente   Microfono   Porcupine    VoiceService    ExecutionNotifier   Repo    Supabase   SyncWorker   SQLite locale
+  │         │          │              │                  │             │         │            │              │
+  │ "start"▶│          │              │                  │             │         │            │              │
+  │         │── audio ▶│              │                  │             │         │            │              │
+  │         │          │── match ────▶│                  │             │         │            │              │
+  │         │          │              │── VoiceCmd.start▶│             │         │            │              │
+  │         │          │              │                  │── save ────▶│         │            │              │
+  │         │          │              │                  │             │── ?online?           │              │
+  │         │          │              │                  │             │         │            │              │
+  │         │          │              │              [se online]       │── INSERT ▶           │              │
+  │         │          │              │                  │             │         │            │              │
+  │         │          │              │              [se offline]      │── enqueue ──────────────────────────▶│
+  │         │          │              │                  │             │         │            │              │
+  │         │          │              │                  │ (state →)   │         │            │              │
+  │ ◀── ridisegno UI ───────────────────────────────────│             │         │            │              │
+  │         │          │              │                  │             │         │            │              │
+  │         │          │              │           ... più tardi, torna online ...                            │
+  │         │          │              │                  │             │         │            │── poll ─────▶│
+  │         │          │              │                  │             │         │            │◀── pending ──│
+  │         │          │              │                  │             │         │◀── INSERT ─│              │
+  │         │          │              │                  │             │         │            │── delete ───▶│
+```
+
+---
+
+## Caso 3 — L'utente carica la home e vede i suoi allenamenti
+
+Scenario: l'utente è loggato e apre la home. L'app deve scaricare la
+lista dei suoi workout da Supabase e mostrarla.
+
+### Step 1: il widget richiede i dati
+
+In `lib/features/workouts/presentation/workout_list_screen.dart`:
+
+```dart
+@override
+Widget build(BuildContext context, WidgetRef ref) {
+  final workouts = ref.watch(workoutListNotifierProvider);
+
+  return workouts.when(
+    loading: () => const CircularProgressIndicator(),
+    error: (e, _) => Text('Errore: $e'),
+    data: (list) => ListView.builder(
+      itemCount: list.length,
+      itemBuilder: (_, i) => WorkoutCard(workout: list[i]),
+    ),
+  );
+}
+```
+
+`ref.watch(...)` è la chiamata magica di Riverpod: dice "iscriviti a
+questo provider, e ridisegnami quando cambia".
+
+### Step 2: il notifier scarica i dati
+
+`workoutListNotifierProvider` viene istanziato per la prima volta.
+Il suo costruttore chiama il repository:
+
+```dart
+@override
+Future<List<Workout>> build() async {
+  return _repository.fetchAll();
+}
+```
+
+### Step 3: il repository fa la query a Supabase
+
+```dart
+Future<List<Workout>> fetchAll() async {
+  final rows = await _supabase
+    .from('workouts')
+    .select('id, name, created_at, sections(id, name, color_hue, ...)')
+    .order('created_at', ascending: false);
+
+  return rows.map((r) => Workout.fromJson(r)).toList();
+}
+```
+
+Sembra una semplice query, ma sta succedendo qualcosa di importante
+**lato server**: la **Row Level Security** di Supabase si attiva. La
+policy su `workouts` dice "l'utente può vedere solo le righe dove
+`user_id = auth.uid()`". Quindi anche se la query non specifica
+`where user_id = ...`, **il database filtra automaticamente** in base
+all'utente del JWT.
+
+Anche se l'app dimenticasse di filtrare per `user_id`, il database
+restituirebbe **solo le righe dell'utente loggato**. Questo è il
+grande valore di RLS: la sicurezza è centralizzata nel database, non
+disseminata nel codice dell'app.
+
+### Step 4: il dato torna alla UI
+
+Il repository deserializza il JSON in oggetti Dart (`Workout`) tramite
+i `fromJson` generati da `freezed`/`json_serializable`. Il notifier
+restituisce la lista. Il widget la riceve e disegna le card.
+
+---
+
+## I tre principi che si vedono in tutti i casi
+
+Da questi tre esempi emergono tre principi che governano tutto il
+progetto.
+
+**Principio 1 — Separazione di responsabilità.**
+Ogni strato fa una cosa sola. Il widget cattura il tap. Il notifier
+coordina. La repository parla con il backend. Nessuno fa il lavoro
+di un altro.
+
+**Principio 2 — Stato unidirezionale.**
+I dati scendono dalla repository alla UI. Gli eventi (tap, swipe,
+voce) salgono dalla UI al notifier. Mai cortocircuiti: un widget non
+chiama mai direttamente Supabase.
+
+**Principio 3 — Resilienza agli errori.**
+Ogni interazione con il backend ha un fallback. Errore HTTP? La UI
+mostra un toast. Connessione assente? La coda offline salva il dato
+localmente. Microfono negato? L'utente usa solo i gesti.
+
+Questi tre principi non sono solo "buone pratiche": sono il motivo
+per cui un progetto di questa dimensione (circa 100 file Dart) resta
+**comprensibile, testabile e manutenibile**.
+
+## Riassunto
+
+- Ogni azione utente attraversa i tre strati nello stesso ordine:
+  Widget → Notifier → Repository → Backend.
+- I dati tornano nello stesso percorso al contrario, e Riverpod
+  ridisegna automaticamente i widget che ascoltano lo stato.
+- La coda offline è gestita dalla repository, in modo che la UI non
+  si accorga della differenza fra online e offline.
+- Row Level Security garantisce che ogni query Supabase restituisca
+  solo i dati dell'utente loggato, anche se l'app dimentica di
+  filtrare.

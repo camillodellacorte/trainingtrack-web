@@ -1,0 +1,218 @@
+---
+title: Guida rapida
+description: Come usare Training Tracker dal primo avvio. Cinque minuti di lettura, niente tecnicismi.
+---
+
+# Guida rapida
+
+Questo capitolo ti accompagna nell'**uso pratico** dell'app, dal primo
+avvio fino al primo allenamento completato. Niente termini tecnici,
+solo cosa appare sullo schermo e cosa devi fare.
+
+Se invece vuoi capire **come è fatta dentro** l'app, il capitolo
+giusto è [Architettura](/docs/architecture).
+
+## Passo 1 — Installazione e registrazione
+
+L'app è disponibile come **APK** (il formato di installazione di
+Android) scaricabile dalla home page del sito. Dopo aver scaricato il
+file `.apk` lo apri sul telefono e Android ti chiederà di concedere
+il permesso di installare app da fonti esterne. Una volta concesso,
+l'installazione è normale.
+
+Al primo avvio l'app ti mostra la **schermata di login**. Sotto al
+form trovi il link "**Non hai un account? Registrati**". Tocca lì e
+arrivi alla schermata di **signup**.
+
+In signup serve solo un'**email** e una **password**. Inserisci i dati
+e tocca *Registrati*. A questo punto Supabase ti manda un'email di
+conferma all'indirizzo che hai usato. Apri l'email e tocca il link di
+conferma per attivare l'account. Dopo la conferma puoi tornare alla
+schermata di login e accedere con le credenziali appena create.
+
+> Nota tecnica per il professore: la conferma via email è una scelta
+> di sicurezza standard. Si può disattivare dalla dashboard Supabase
+> (`Authentication → Providers → Email → Confirm email`) durante una
+> demo dal vivo, per evitare di dover aspettare l'email davanti alla
+> classe.
+
+## Passo 2 — Creare il primo allenamento
+
+Dopo il login arrivi alla **home**. La prima volta è vuota: vedi solo
+un grosso bottone "**+ Nuovo allenamento**". Toccalo.
+
+Si apre la schermata di costruzione di un allenamento. Un allenamento
+in Training Tracker è composto da **sezioni**, ogni sezione contiene
+**esercizi**, ogni esercizio ha una o più **serie**. Pensalo come una
+lista nidificata.
+
+### 2a — Dare un nome all'allenamento
+
+In alto digita il nome (per esempio "Push Day" o "Allenamento Petto e
+Tricipiti"). Il nome è obbligatorio.
+
+### 2b — Aggiungere una sezione
+
+Tocca "**+ Sezione**". Ti viene chiesto:
+
+- **Nome** della sezione (per esempio "Riscaldamento", "Petto",
+  "Stretching").
+- **Colore**: scegli uno dei sei colori preimpostati. Serve solo a
+  riconoscere visivamente la sezione durante l'esecuzione: ogni
+  sezione ha un suo colore distintivo che colora una sottile barra in
+  alto e dei tag.
+
+### 2c — Aggiungere esercizi alla sezione
+
+Dentro una sezione tocchi "**+ Aggiungi esercizio**". Si apre una lista
+con tutti i 30 esercizi della libreria condivisa: panca piana, squat,
+plank, corsa, e così via. Ogni esercizio ha:
+
+- Un **nome**.
+- Una **descrizione** breve (es. "Sdraiati su panca, abbassa il
+  bilanciere al petto controllando il movimento").
+- Un **tipo di misura**: ripetizioni, tempo, oppure distanza. È un
+  dato dell'esercizio, non scegli tu: il plank si misura in tempo, lo
+  squat in ripetizioni, la corsa in distanza.
+
+Tocca uno o più esercizi per aggiungerli alla sezione.
+
+### 2d — Configurare le serie di un esercizio
+
+Per ogni esercizio nella sezione devi configurare le **serie**. Una
+serie è un singolo "round" dell'esercizio: per esempio se vuoi fare
+"4 serie da 10 ripetizioni di squat", dovrai aggiungere 4 serie
+indipendenti.
+
+Per ciascuna serie compili:
+
+- **Riscaldamento** (sì/no): se è una serie di riscaldamento, l'app la
+  contrassegna in modo diverso (è un dato puramente informativo, non
+  cambia il comportamento dell'app).
+- **Obiettivo**: a seconda del tipo di misura dell'esercizio, scrivi
+  il numero di ripetizioni, oppure i secondi, oppure i metri.
+- **Carico** (opzionale): se l'esercizio prevede pesi, scrivi
+  quanti chili.
+- **Recupero**: quanti secondi vuoi riposare dopo questa serie, prima
+  di passare alla successiva.
+
+### 2e — Salvare
+
+Quando hai finito tocca "**Salva**" in basso. Tornerai alla home dove
+vedrai il tuo allenamento appena creato. Toccalo per vedere il
+**riepilogo**: tutte le sezioni, tutti gli esercizi, tutte le serie
+pianificate.
+
+## Passo 3 — Avviare l'esecuzione
+
+L'avvio dell'allenamento è il **gesto più caratteristico** di Training
+Tracker. Sulla schermata di riepilogo dell'allenamento, **appoggia
+un dito sullo schermo e tienilo premuto per cinque secondi**.
+
+Mentre tieni premuto, attorno al tuo dito si forma un **anello** che si
+riempie progressivamente, come un caricamento. Sentirai delle
+vibrazioni leggere a 1, 2, 3 e 4 secondi (per indicarti che sta
+funzionando), e a 5 secondi sentirai una vibrazione più forte:
+l'allenamento è partito.
+
+Se sollevi il dito prima dei 5 secondi, l'anello si svuota con
+un'animazione e non succede nulla: puoi ritentare quando vuoi. Questa
+soglia di 5 secondi serve a evitare avvii accidentali (tipo
+appoggiando il telefono in tasca).
+
+## Passo 4 — Eseguire le serie
+
+Una volta avviato l'allenamento sei nella **schermata di esecuzione
+serie**. Al centro c'è un **cronometro grandissimo**, e sopra trovi
+informazioni sulla serie corrente (per esempio "SERIE 1 DI 4 — Squat
+— OBIETTIVO: 10 RIPETIZIONI").
+
+A seconda del tipo di esercizio il cronometro si comporta diversamente:
+
+- **Ripetizioni**: parte da `00:00` e cronometra in salita, sta solo
+  a misurare il tempo che impieghi.
+- **Tempo**: parte dal target (per esempio `00:30`) e fa il countdown
+  fino a zero. Quando arriva a zero l'app vibra e ti porta in
+  recupero da sola.
+- **Distanza**: parte da `00:00` in salita, ma non c'è un termine
+  automatico — sei tu a fermarla quando hai coperto la distanza
+  prevista.
+
+Per **terminare la serie** in corso (e passare al recupero) hai due
+modi equivalenti:
+
+1. Fai uno **swipe verso il basso** (trascini il dito da alto verso
+   basso sullo schermo).
+2. Pronuncia ad alta voce "**stop**".
+
+Per **avviare la serie successiva** (durante il recupero):
+
+1. Fai uno **swipe verso l'alto** (trascini il dito da basso verso
+   alto).
+2. Pronuncia ad alta voce "**start**".
+
+## Passo 5 — Il recupero
+
+Dopo ogni serie l'app passa automaticamente alla **schermata di
+recupero**. Mostra un countdown dei secondi di riposo che hai
+pianificato (se avevi messo "90 secondi", vedrai partire da `01:30`).
+
+Mentre il timer va, sullo schermo c'è anche un **modulo per inserire
+i dati effettivi** della serie appena fatta:
+
+- Quante ripetizioni hai fatto davvero.
+- Quanti chili hai sollevato davvero.
+
+Compila i campi (sono importanti per il resoconto finale) e poi puoi
+aspettare la fine del countdown, oppure anticipare la serie successiva
+con uno swipe verso l'alto o dicendo "start". Se finisci il countdown
+senza fare niente, sentirai una vibrazione leggera che ti avvisa
+"sei pronto per la prossima".
+
+## Saltare una serie (se non ce la fai)
+
+Se durante un allenamento ti rendi conto di non riuscire a completare
+una serie, puoi **saltarla**. Fai uno **swipe da destra verso
+sinistra** sullo schermo. Si apre un piccolo riquadro che ti chiede
+*"Perché salti questa serie?"*. Puoi scrivere un motivo (per esempio
+"Troppo carico, sentivo la spalla") oppure lasciare il campo vuoto e
+toccare *Salta*. La serie viene salvata come saltata e l'app passa al
+recupero o alla serie successiva.
+
+## Tornare indietro (correzione errori)
+
+Se ti accorgi di aver commesso un errore (per esempio hai fatto stop
+troppo presto), tocca con un dito **nel terzo sinistro dello schermo**
+(la parte sinistra, all'incirca). L'app torna alla schermata
+precedente, conservando i dati che avevi già inserito.
+
+## Passo 6 — Il resoconto finale
+
+Quando completi (o salti) l'ultima serie dell'ultimo esercizio
+dell'ultima sezione, l'app passa alla **schermata di resoconto**. È
+una schermata "celebrativa" con:
+
+- Il **nome** dell'allenamento.
+- La **durata totale** della sessione.
+- Il **volume totale** sollevato (somma di chili × ripetizioni di
+  tutte le serie con peso).
+- Il numero di **serie completate** e **serie saltate**.
+- Per ogni esercizio, un confronto piano-vs-eseguito (cioè cosa avevi
+  pianificato e cosa hai effettivamente fatto).
+
+Tutti questi dati vengono salvati su Supabase nel cloud. Da quel
+momento li ritrovi in qualsiasi momento nella sezione **Storico**
+dell'app, anche da un altro dispositivo (basta accedere con lo stesso
+account).
+
+## Riassunto in cinque punti
+
+1. Ti registri con email e password.
+2. Crei un allenamento componendo sezioni → esercizi → serie.
+3. Lo avvii con un long-press di 5 secondi.
+4. Esegui le serie usando swipe (o voce: "start" / "stop").
+5. A fine allenamento vedi il resoconto, salvato per sempre nel
+   cloud.
+
+Nei prossimi capitoli vedremo **com'è fatta dentro** l'app che hai
+appena imparato a usare.

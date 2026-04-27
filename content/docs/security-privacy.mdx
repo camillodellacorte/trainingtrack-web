@@ -1,0 +1,387 @@
+---
+title: Sicurezza e privacy
+description: Come sono protetti i dati degli utenti. Autenticazione, Row Level Security, hash delle password, protezione dei dati in transito.
+---
+
+# Sicurezza e privacy
+
+Quando si costruisce un'app che gestisce dati personali (l'email
+dell'utente, i suoi allenamenti, i suoi pesi sollevati), la
+**sicurezza** non è opzionale. In questo capitolo vediamo, una alla
+volta, le difese che Training Tracker mette in campo.
+
+L'argomento è importante perché tipico delle interrogazioni di
+informatica delle superiori: il professore quasi sicuramente chiederà
+*"come sono protette le password? Cos'è un hash? Cos'è la Row Level
+Security?"*. Andiamo per gradi.
+
+## Le quattro difese principali
+
+Training Tracker protegge i dati su quattro livelli, dall'esterno
+all'interno:
+
+1. **HTTPS**: i dati in transito tra app e server sono cifrati.
+2. **Autenticazione**: solo chi dimostra di essere l'utente può
+   accedere al proprio account.
+3. **Hash delle password**: le password non sono mai conservate in
+   chiaro, neanche dal database.
+4. **Row Level Security**: nel database, ogni utente vede solo le
+   proprie righe.
+
+Vediamo ognuna di queste difese in dettaglio.
+
+## Difesa 1 — HTTPS (i dati in transito)
+
+Quando l'app comunica con Supabase, i dati viaggiano su internet
+attraversando router, ISP, magari la rete WiFi della palestra. Senza
+protezione, chiunque su quella rete potrebbe **intercettare** la
+comunicazione e leggere i dati.
+
+La soluzione è **HTTPS**: la versione cifrata del protocollo HTTP. La
+"S" sta per *Secure*. Tutto quello che l'app manda a Supabase (e
+viceversa) viene cifrato con un algoritmo chiamato **TLS** (Transport
+Layer Security) prima di essere inviato. Solo chi possiede la chiave
+giusta può decifrare i dati.
+
+Concretamente, in `lib/core/env.dart` l'URL del backend è
+`https://aqjclmjwesmceshmiphs.supabase.co`. Quel `https://` è la
+nostra prima difesa. Se per errore avessimo scritto `http://` (senza
+"s"), tutta la comunicazione sarebbe stata in chiaro e leggibile da
+chiunque.
+
+> Nota tecnica: HTTPS non è specifico di Supabase. È lo stesso
+> sistema usato da banche, social network, e qualsiasi sito serio.
+> Lo riconosci anche dal lucchetto verde nella barra degli indirizzi
+> del browser.
+
+## Difesa 2 — Autenticazione
+
+Autenticazione significa **dimostrare di essere chi si dice di
+essere**. Senza autenticazione, chiunque potrebbe leggere o modificare
+i dati di chiunque.
+
+In Training Tracker l'autenticazione è gestita da **Supabase Auth**.
+Il flusso completo è:
+
+### Signup (registrazione)
+
+1. L'utente inserisce email + password nella schermata di signup.
+2. L'app chiama `supabase.auth.signUp(email, password)`.
+3. Supabase crea una nuova riga nella tabella interna `auth.users`,
+   con email, **hash della password** (vedi sotto), e `id` UUID.
+4. Supabase manda un'email di conferma all'indirizzo. L'utente deve
+   cliccare il link per attivare l'account.
+
+### Sign-in (login)
+
+1. L'utente inserisce le credenziali.
+2. L'app chiama `supabase.auth.signInWithPassword(email, password)`.
+3. Supabase confronta l'hash della password fornita con l'hash
+   salvato in `auth.users`. Se coincidono, autentica l'utente.
+4. Supabase restituisce un **JWT** (JSON Web Token), un piccolo
+   pacchetto crittografico che dice "ehi, questo è davvero l'utente
+   X".
+5. L'app salva il JWT in memoria (in realtà nello storage sicuro del
+   telefono). Da quel momento ogni richiesta a Supabase include
+   automaticamente il JWT nell'header `Authorization`.
+
+### Cos'è un JWT (JSON Web Token)
+
+Un JWT è una stringa che contiene tre parti separate da punti:
+
+```text
+eyJhbGciOiJIUzI1NiI...   .  eyJzdWIiOiJ1c2VyXzEyMyIsImlhd...   .  XYZ_firma_crittografica
+   ↑ Header                    ↑ Payload (i dati)                     ↑ Firma
+```
+
+Il **payload** contiene informazioni come "io sono l'utente con
+`id = a1b2c3...`" e "questo token scade fra 1 ora". La **firma**
+viene calcolata da Supabase con una chiave segreta che solo lui
+conosce. Quando il server riceve un JWT, ricalcola la firma: se
+coincide, il token è autentico; se non coincide, il token è stato
+manomesso e viene rifiutato.
+
+Vantaggio: il server **non deve memorizzare le sessioni attive** in
+un database, perché tutta l'informazione necessaria a verificare il
+token sta nel token stesso (firmato).
+
+### Logout
+
+`supabase.auth.signOut()` invalida il JWT lato server e lo rimuove
+dallo storage del telefono. Da quel momento le richieste vengono
+rifiutate fino al prossimo login.
+
+## Difesa 3 — Hash delle password
+
+Questo è uno dei punti più importanti, e tipica domanda d'esame.
+
+### Cosa NON facciamo: salvare le password in chiaro
+
+Se memorizzassimo le password in chiaro nel database, **chiunque
+accedesse al database** (un attaccante, un dipendente disonesto, una
+falla di sicurezza) potrebbe vedere e usare la password di tutti gli
+utenti. Sarebbe un disastro, anche perché molte persone usano la
+stessa password su più siti.
+
+### Cosa facciamo: salvare l'hash della password
+
+Un **hash** è il risultato di una funzione matematica che trasforma un
+input qualsiasi (la password) in una stringa di lunghezza fissa, in
+modo:
+
+- **Deterministico**: la stessa password produce sempre lo stesso
+  hash.
+- **Irreversibile**: dato l'hash, non si può tornare indietro alla
+  password.
+- **Resistente alle collisioni**: trovare due password che producano
+  lo stesso hash è praticamente impossibile.
+
+Esempio: la password `Password123!` passata attraverso l'algoritmo
+**bcrypt** (quello usato da Supabase) produce qualcosa come:
+
+```text
+$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy
+```
+
+Quello che il database memorizza è **questa stringa**, non la password.
+
+### Come fa il sistema a verificare il login se non conosce la password?
+
+Quando l'utente fa login, l'app manda la password in chiaro a Supabase
+(passando per HTTPS, quindi cifrata in transito). Supabase calcola
+l'hash della password ricevuta e lo confronta con l'hash salvato. Se
+coincidono, autentica l'utente.
+
+In nessun momento Supabase memorizza la password in chiaro. Anche se
+un attaccante rubasse l'intero database `auth.users`, troverebbe solo
+gli hash, da cui non si può risalire alle password originali (se non
+con attacchi a forza bruta che richiedono mesi/anni anche per password
+deboli, e sono effettivamente impossibili per password robuste).
+
+### Perché bcrypt e non SHA-256?
+
+Bcrypt è uno **slow hash**: è apposta lento da calcolare (qualche
+decina di millisecondi per ogni hash). Questo non dà fastidio nel
+flusso normale (un login impiega ~50 ms in più), ma rende
+**impraticabili** gli attacchi a forza bruta, in cui un attaccante
+prova milioni di password al secondo. Con bcrypt l'attaccante può
+provarne forse 1000 al secondo, e a quel ritmo crackare una password
+robusta richiede secoli.
+
+Esistono altri algoritmi simili: **Argon2** (vincitore della Password
+Hashing Competition del 2015), **scrypt**. Tutti seguono la stessa
+filosofia di lentezza intenzionale.
+
+## Difesa 4 — Row Level Security
+
+Questa è la difesa più "in profondità", e probabilmente la più
+elegante del progetto.
+
+### Il problema
+
+Anche se l'utente è autenticato, c'è ancora un rischio: cosa impedisce
+all'app (o a un attaccante che intercetta il JWT di un altro utente)
+di chiedere al database "dammi tutti i workout di TUTTI gli utenti"?
+
+In sistemi tradizionali, la risposta è: il **codice del backend**
+deve esplicitamente filtrare ogni query con un `WHERE user_id =
+auth.uid()`. Se uno sviluppatore dimentica anche una sola query, c'è
+un buco di sicurezza.
+
+### La soluzione: spostare il controllo nel database
+
+Postgres (e quindi Supabase) supporta una feature chiamata **Row Level
+Security** (RLS). Permette di definire **regole nel database stesso**
+che dicono "questa tabella restituisce solo le righe che soddisfano
+questa condizione, in base all'utente che sta facendo la query".
+
+Esempio: la nostra tabella `workouts` ha questa policy:
+
+```sql
+create policy workouts_select_own
+  on workouts
+  for select
+  to authenticated
+  using (user_id = (select auth.uid()));
+```
+
+Lettura: "sulla tabella `workouts`, per la operazione `select`, per
+gli utenti autenticati, restituisci solo le righe dove `user_id` è
+uguale all'`id` dell'utente attualmente loggato".
+
+Da quel momento, **qualsiasi query** SELECT su `workouts` viene
+automaticamente filtrata. Anche se l'app scrive:
+
+```sql
+SELECT * FROM workouts;
+```
+
+…il database restituirà solo le righe dell'utente loggato. Non c'è
+modo di aggirare la regola: non viene applicata dall'app, viene
+applicata dal database stesso.
+
+### Le quattro policy per ogni tabella
+
+In Training Tracker, **ogni tabella ha quattro policy separate**, una
+per `SELECT`, `INSERT`, `UPDATE`, `DELETE`. Per `workouts`:
+
+```sql
+-- Solo le mie righe sono visibili
+create policy workouts_select_own on workouts
+  for select to authenticated
+  using (user_id = (select auth.uid()));
+
+-- Posso inserire solo righe con il mio user_id
+create policy workouts_insert_own on workouts
+  for insert to authenticated
+  with check (user_id = (select auth.uid()));
+
+-- Posso modificare solo le mie righe
+create policy workouts_update_own on workouts
+  for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+-- Posso cancellare solo le mie righe
+create policy workouts_delete_own on workouts
+  for delete to authenticated
+  using (user_id = (select auth.uid()));
+```
+
+Notate la distinzione fra `using` e `with check`:
+
+- `using` filtra le righe **esistenti** che l'operazione può vedere o
+  toccare.
+- `with check` valida le righe **nuove** che l'operazione tenta di
+  scrivere.
+
+L'`INSERT` ha solo `with check` (non c'è ancora una riga esistente).
+Il `DELETE` ha solo `using` (non c'è una nuova versione della riga
+da validare). L'`UPDATE` ha entrambi (filtra cosa può aggiornare e
+valida la nuova versione).
+
+### Una proprietà più sottile: l'ereditarietà via JOIN
+
+Tabelle come `sections`, `workout_exercises`, `planned_sets`,
+`executed_sets` non hanno una colonna `user_id` diretta. La loro
+ownership è **ereditata** dalla tabella padre. Per esempio,
+`sections` appartiene all'utente che possiede il `workout` di cui la
+sezione è parte.
+
+Per queste tabelle scriviamo policy che fanno una **join** verso il
+padre:
+
+```sql
+create policy sections_select_via_workout on sections
+  for select to authenticated
+  using (
+    exists (
+      select 1 from workouts w
+      where w.id = sections.workout_id
+        and w.user_id = (select auth.uid())
+    )
+  );
+```
+
+Lettura: "puoi vedere la riga di `sections` solo se esiste un
+`workout` padre con `user_id` uguale al tuo".
+
+### Come verifichiamo che funzioni davvero
+
+Le regole RLS sono potenti, ma se sbagliamo a scriverle si rischia un
+falso senso di sicurezza. Per questo abbiamo scritto un test:
+`supabase/tests/rls_check.sql`. Il test:
+
+1. Crea due utenti finti (User A e User B).
+2. Fa creare a User A un allenamento.
+3. Si autentica come User B e prova a leggere l'allenamento di A.
+4. Verifica che il database **restituisca zero righe** (RLS ha
+   filtrato).
+5. Verifica che entrambi gli utenti possano vedere la libreria
+   `exercises` (perché lì la policy è "tutti gli autenticati").
+
+Eseguiamo questo test prima di ogni commit significativo al backend.
+
+### Perché RLS è meglio del filtro lato app
+
+Tre ragioni concrete.
+
+1. **Difesa in profondità**: anche se un giorno scriviamo per errore
+   una query senza filtro, RLS ci copre.
+2. **Sicurezza centralizzata**: le regole stanno tutte in un posto
+   (le migrations SQL), non sparse per il codice dell'app.
+3. **Multi-tenant by design**: l'app stessa non ha bisogno di sapere
+   "chi è il proprietario": chiede al database e riceve solo i dati
+   giusti. Questo semplifica il codice client.
+
+## Privacy della voce
+
+Una nota separata sul microfono, perché è un punto sensibile per il
+GDPR e per la fiducia degli utenti.
+
+Training Tracker usa **Porcupine**, una libreria di wake-word
+detection che funziona **completamente offline**. L'audio del
+microfono **non viene mai inviato a nessun server**, neanche al
+nostro. Tutto il riconoscimento avviene sul telefono dell'utente, in
+locale.
+
+Inoltre il microfono viene attivato solo nelle schermate di esecuzione
+serie e recupero — **non** durante il login, la home, la creazione di
+workout. Quando l'utente esce da quelle schermate, il listener
+Porcupine viene fermato. È un esempio concreto di principio di
+**minimizzazione**: usiamo solo i dati strettamente necessari, per il
+tempo strettamente necessario.
+
+Il permesso `RECORD_AUDIO` viene chiesto al primo ingresso in
+esecuzione, non all'apertura dell'app. Se l'utente lo nega, l'app
+funziona comunque: tutti i comandi vocali sono **opzionali**, esistono
+i gesti come fallback.
+
+## Cosa succede ai dati quando l'utente cancella l'account
+
+Se l'utente cancella il proprio account da Supabase:
+
+1. Viene cancellata la riga corrispondente in `auth.users`.
+2. Per la regola `on delete cascade` definita nelle nostre tabelle,
+   vengono cancellate **anche tutte le sue righe** in `workouts`,
+   `sections`, `workout_exercises`, `planned_sets`,
+   `workout_sessions`, `executed_sets`.
+3. Non resta traccia dei suoi dati personali nel database.
+
+L'unica cosa che resta è la riga della libreria `exercises`, che è
+condivisa e non contiene dati personali.
+
+## Le cose che NON facciamo (e perché va bene)
+
+Per onestà, queste sono difese che sarebbero possibili ma che non
+abbiamo implementato perché non rilevanti per uno scope MVP scolastico:
+
+- **Two-factor authentication (2FA)** — utile per account critici,
+  fuori scope per un'app di allenamento.
+- **Crittografia end-to-end dei dati di workout** — i dati sono
+  cifrati in transito (HTTPS) e protetti da RLS, ma non sono
+  E2E-cifrati. Sarebbe sovradimensionato per dati non sensibili come
+  numero di squat fatti in palestra.
+- **Audit log** — non registriamo "chi ha letto cosa quando". Per
+  un sistema enterprise sarebbe utile, qui non serve.
+
+## Riassunto
+
+Quattro difese, dall'esterno all'interno:
+
+1. **HTTPS/TLS** cifra ogni comunicazione fra app e server.
+2. **JWT** prova l'identità dell'utente in ogni richiesta.
+3. **Hash bcrypt** rende le password irreversibili anche se il
+   database fosse compromesso.
+4. **Row Level Security** garantisce che ogni utente veda solo i
+   propri dati, controllo applicato dal database stesso.
+
+Più tre note specifiche del progetto:
+
+- Il **microfono funziona offline**: l'audio non lascia mai il
+  telefono.
+- I dati **vengono cancellati a cascata** quando l'utente elimina
+  l'account.
+- Le RLS policy sono **separate per operazione** (`SELECT`, `INSERT`,
+  `UPDATE`, `DELETE`) per evitare la classica trappola
+  *"UPDATE senza policy SELECT → 0 righe aggiornate silenziosamente"*.

@@ -1,0 +1,137 @@
+---
+title: Benvenuto
+description: Training Tracker spiegato dall'inizio. Cos'è, perché esiste, e come orientarsi in questa documentazione.
+---
+
+# Benvenuto in Training Tracker
+
+Ciao, e benvenuto nella documentazione di **Training Tracker**.
+Se sei finito qui probabilmente vuoi capire cos'è questo progetto, come
+funziona, e perché è stato fatto in questo modo. Questa guida è scritta
+per accompagnarti dall'inizio: non serve sapere già cos'è Flutter, cos'è
+un database, o cos'è Supabase. Andiamo per gradi.
+
+## Che cos'è Training Tracker
+
+Training Tracker è un'**applicazione mobile** (per ora solo Android) che
+serve a tenere traccia degli allenamenti in palestra. Ce ne sono già
+tante di app del genere, ma questa ha una particolarità: si guida quasi
+sempre **senza dover toccare lo schermo**.
+
+Il motivo è pratico. Quando ti alleni hai le mani occupate: stai
+sollevando un bilanciere, stai facendo flessioni, hai i guanti, le
+mani sono sudate. Aprire un'app, premere bottoncini piccoli, tornare
+indietro nel menu giusto, è scomodo. Training Tracker risolve il
+problema in due modi:
+
+1. **Gesti grandi e semplici.** Per avviare un allenamento basta
+   tenere il dito premuto sullo schermo per cinque secondi. Per
+   "salire" alla serie successiva fai uno *swipe* verso l'alto (cioè
+   trascini il dito da basso verso l'alto). Per fermare il cronometro
+   trascini verso il basso. Niente bottoni piccoli, niente menu:
+   movimenti ampi che funzionano anche con le mani sudate.
+2. **Comandi vocali offline.** Puoi dire a voce alta "**start**" per
+   avviare la serie successiva o "**stop**" per fermarla. Il
+   riconoscimento vocale funziona **senza connessione a internet**:
+   l'audio non lascia mai il telefono, e quindi è anche rispettoso
+   della privacy.
+
+## Cosa imparerai leggendo questa documentazione
+
+Questa documentazione è organizzata in modo da essere leggibile in
+ordine, dal capitolo più semplice al più tecnico. Ecco la mappa:
+
+- **[Quick start](/docs/quick-start)** — Come usare l'app dal primo
+  avvio: ti registri, costruisci un allenamento, lo esegui. Cinque
+  minuti di lettura, niente tecnicismi.
+- **[Architettura](/docs/architecture)** — Come è organizzato il
+  codice. Spiega cos'è un'architettura "a strati" usando un'analogia
+  semplice (un ristorante).
+- **[Come funziona internamente](/docs/how-it-works)** — Cosa succede,
+  passo dopo passo, dietro le quinte quando l'utente esegue un'azione.
+  È la parte più interessante per capire **come comunicano fra loro le
+  varie parti** del progetto.
+- **[Modello dati](/docs/data-model)** — Le tabelle del database,
+  spiegate una per una con esempi concreti. Si parte dalle basi: cos'è
+  una tabella, cos'è una chiave esterna.
+- **[Stack tecnologico](/docs/tech-stack)** — Per ogni tecnologia
+  usata (Flutter, Supabase, Riverpod, Porcupine...) spieghiamo cos'è,
+  a cosa serve, e perché l'abbiamo scelta. Utile per giustificare le
+  scelte all'esame.
+- **[Sicurezza e privacy](/docs/security-privacy)** — Come sono
+  protetti i dati degli utenti. Cos'è la *Row Level Security*, perché
+  le password non sono in chiaro, cosa succede ai dati quando
+  l'utente cancella l'account.
+- **[Riferimento gesti](/docs/gesture-reference)** — Tabella tecnica
+  dei gesti riconosciuti dall'app, con le soglie esatte di pixel e
+  velocità.
+- **[Riferimento vocale](/docs/voice-reference)** — Dettagli sul
+  motore di riconoscimento vocale (Porcupine), permessi richiesti e
+  fallback.
+- **[FAQ d'esame](/docs/exam-faq)** — Le domande più probabili che il
+  professore potrebbe fare durante l'interrogazione, con risposte già
+  pronte. Da rileggere all'ultimo minuto.
+
+## Una panoramica veloce delle funzionalità
+
+Per chi vuole farsi un'idea in trenta secondi:
+
+- **Login con email e password.** Ogni utente ha il proprio account.
+- **Libreria condivisa di trenta esercizi.** Sono pre-caricati nel
+  database e tutti li vedono uguali.
+- **Costruzione di allenamenti personalizzati.** L'utente compone il
+  proprio allenamento scegliendo dalla libreria e specificando per
+  ogni serie quante ripetizioni fare, quanti chili sollevare, e
+  quanto recupero.
+- **Esecuzione guidata.** Long press di cinque secondi, poi gesti +
+  voce per avanzare. L'app cronometra serie e recupero da sola.
+- **Skip con motivazione.** Se salti una serie l'app ti chiede il
+  perché (campo libero, opzionale).
+- **Storico completo.** Tutte le sessioni passate sono consultabili
+  con dettagli su cosa avevi pianificato e cosa hai effettivamente
+  fatto.
+- **Funziona offline.** Se perdi connessione durante l'allenamento i
+  dati vengono salvati prima sul telefono e poi sincronizzati nel
+  cloud appena la rete torna.
+
+## Una mappa visiva delle tre parti del progetto
+
+Training Tracker non è solo un'app: è un **sistema** composto da tre
+pezzi che parlano fra loro.
+
+```text
+┌──────────────────────┐    ┌──────────────────────┐    ┌──────────────────────┐
+│   App Flutter        │    │      Supabase        │    │   Sito Vercel        │
+│   (Android)          │◀──▶│   (cloud, Postgres)  │    │   (Next.js + docs)   │
+│                      │    │                      │    │                      │
+│ Cosa fa l'utente:    │    │ Cosa fa il backend:  │    │ Cosa fa il sito:     │
+│ - login              │    │ - autentica          │    │ - presenta progetto  │
+│ - allenamenti        │    │ - salva i dati       │    │ - documentazione     │
+│ - esecuzione         │    │ - protegge con RLS   │    │ - link APK download  │
+└──────────────────────┘    └──────────────────────┘    └──────────────────────┘
+```
+
+L'app comunica con Supabase via internet ogni volta che deve leggere o
+scrivere dati. Il sito è invece **completamente separato**: serve
+soltanto a presentare il progetto e a contenere questa documentazione.
+Non comunica con l'app né con Supabase.
+
+## Convenzioni di questa documentazione
+
+- Quando troverai del **codice tra parentesi grafe** così, `come questo`,
+  significa che sto citando il nome di un file, di una variabile, o di
+  un comando.
+- I **box di codice più lunghi** mostrano frammenti reali del progetto.
+  Non spaventarti se non capisci tutto subito: di solito spiego sotto
+  la cosa importante.
+- Le **frecce tra le parole**, tipo `Schermata A → Schermata B`, vogliono
+  dire che si passa da una cosa all'altra.
+
+## Come continuare
+
+Il consiglio è di leggere in ordine: comincia da
+[Quick start](/docs/quick-start) per capire **cosa fa l'app dal punto
+di vista dell'utente**, poi passa ad [Architettura](/docs/architecture)
+per capire **come è organizzata internamente**.
+
+Buona lettura.

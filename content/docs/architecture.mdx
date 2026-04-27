@@ -1,0 +1,275 @@
+---
+title: Architettura
+description: Com'è organizzato internamente il codice di Training Tracker, spiegato dall'inizio.
+---
+
+# Architettura
+
+In questo capitolo vediamo **com'è organizzato dentro** il progetto.
+Non parliamo ancora di codice riga per riga: parliamo di **come sono
+disposti i pezzi** e **chi parla con chi**. È la cosa più importante
+da capire perché tutte le altre scelte tecniche derivano da qui.
+
+## Cos'è un'architettura software (in due righe)
+
+Quando un progetto è piccolo, si scrive tutto in un unico file. Funziona
+fino a un certo punto. Quando il progetto cresce — diciamo, quando
+arrivano login, database, allenamenti, esecuzione, storico — quel
+"unico file" diventa ingestibile: nessuno capisce più cosa fa cosa,
+ogni modifica rompe qualcos'altro.
+
+Per evitare questo, si organizza il codice in **strati** (in inglese
+*layers*) con regole precise: ogni strato ha un compito specifico, e
+gli strati comunicano fra loro solo nei modi consentiti. È come una
+ricetta: ogni strato della lasagna ha un ruolo e un ordine.
+
+## L'analogia del ristorante
+
+Per capire l'architettura di Training Tracker pensa a un ristorante.
+
+Un ristorante è composto da tre parti:
+
+1. **La sala**, dove c'è il cliente che ordina e i camerieri che
+   prendono le comande.
+2. **La cucina**, dove gli chef preparano i piatti seguendo le ricette.
+3. **La dispensa**, dove sono conservati gli ingredienti.
+
+Ogni parte ha un ruolo preciso:
+
+- Il cliente non entra mai in cucina, né apre i frigoriferi della
+  dispensa: si limita a ordinare.
+- Il cameriere non cucina i piatti: passa l'ordine alla cucina e poi
+  porta il piatto finito al cliente.
+- Lo chef non va a comprare gli ingredienti dal contadino: prende quello
+  che trova in dispensa.
+
+Se in futuro il proprietario del ristorante decide di **cambiare
+fornitore** (la dispensa cambia, gli ingredienti arrivano da un altro
+posto), gli chef e i camerieri non se ne accorgono nemmeno: per loro
+nulla cambia, perché continuano a comunicare con la dispensa nello
+stesso modo di prima.
+
+Training Tracker è organizzato esattamente così.
+
+## I tre strati di Training Tracker
+
+```text
+┌───────────────────────────────────────────────────┐
+│   PRESENTATION LAYER  (la sala del ristorante)    │
+│                                                   │
+│  - Schermate Flutter (Widget)                     │
+│  - GestureDetector che cattura tap, swipe, ...    │
+│  - Animazioni                                     │
+└───────────────────────────────────────────────────┘
+                       ↕
+┌───────────────────────────────────────────────────┐
+│   LOGIC LAYER  (la cucina)                        │
+│                                                   │
+│  - Provider Riverpod                              │
+│  - State machine (per la fase di esecuzione)      │
+│  - Validazioni                                    │
+└───────────────────────────────────────────────────┘
+                       ↕
+┌───────────────────────────────────────────────────┐
+│   DATA LAYER  (la dispensa)                       │
+│                                                   │
+│  - Repository Supabase (cloud)                    │
+│  - Repository Drift (database locale SQLite)      │
+│  - Wrapper Porcupine (riconoscimento vocale)      │
+└───────────────────────────────────────────────────┘
+```
+
+Le frecce a doppia direzione (`↕`) significano che la comunicazione
+avviene in entrambi i sensi: dall'alto verso il basso scendono le
+**richieste** dell'utente ("voglio salvare questa serie"), dal basso
+verso l'alto risalgono i **dati** ("ecco la lista degli allenamenti").
+
+### 1. Presentation Layer — quello che vede l'utente
+
+Qui dentro c'è tutto il codice che disegna le schermate dell'app: i
+testi, i bottoni, i numeri grandi del cronometro, i colori, le
+animazioni. In Flutter questo si fa con i **widget**: un widget è un
+mattoncino che descrive un pezzettino dello schermo. Una schermata
+intera è un widget composto da tanti widget più piccoli.
+
+In questo strato sta anche il **GestureDetector**, cioè il pezzo di
+codice che ascolta i gesti dell'utente. Quando l'utente fa uno swipe
+verso l'alto, è il GestureDetector ad accorgersene per primo. Però il
+GestureDetector **non sa** cosa fare con quello swipe: lo segnala al
+Logic Layer e aspetta istruzioni.
+
+Esempio: il file `lib/features/execution/presentation/execution_screen.dart`
+contiene la schermata che si vede durante l'esecuzione di una serie.
+
+### 2. Logic Layer — chi decide cosa fare
+
+Questo è lo strato di mezzo, quello che riceve gli eventi dalla UI e
+decide la logica di business. In Training Tracker il Logic Layer è
+gestito da **Riverpod**: ogni feature ha uno o più *provider* che
+contengono lo stato attuale (per esempio: "siamo nella serie 3 di 5
+dell'esercizio panca piana, sono passati 12 secondi") e dei
+*notifier* che ricevono comandi e modificano lo stato.
+
+Il caso più interessante è la **state machine** dell'esecuzione, in
+`lib/features/execution/presentation/execution_notifier.dart`. Una
+state machine è una struttura dati che tiene traccia in quale "fase"
+del processo siamo (esecuzione serie? recupero? fine allenamento?) e
+delle transizioni permesse fra una fase e l'altra. Per esempio: dalla
+fase "Recupero" si può passare alla fase "Esecuzione Serie Successiva"
+ma non alla fase "Resoconto Finale" (se non è davvero l'ultima serie).
+
+### 3. Data Layer — chi parla con i database e i servizi esterni
+
+Qui ci sono le **repository**: classi il cui unico compito è
+recuperare e salvare dati. In Training Tracker ci sono tre tipi di
+repository:
+
+- **Repository Supabase**, che parlano con il database in cloud.
+  Esempio: `WorkoutsRepository` legge e scrive gli allenamenti
+  dell'utente.
+- **Repository Drift (SQLite locale)**, che parlano con un piccolo
+  database salvato direttamente sul telefono. Lo usiamo per la
+  **coda offline** (vedi sotto).
+- **Wrapper Porcupine**, che gestisce il microfono e il riconoscimento
+  vocale offline.
+
+Le repository hanno una funzione fondamentale: **isolano il resto
+dell'app dai dettagli del backend**. Se domani decidessimo di
+sostituire Supabase con Firebase, dovremmo riscrivere solo le
+repository — il Logic Layer e la Presentation Layer non cambierebbero
+nemmeno di una riga.
+
+## Perché questa separazione conta davvero
+
+Tre vantaggi concreti.
+
+**Primo: si testa più facilmente.** Se vuoi verificare che la state
+machine dell'esecuzione si comporti bene quando l'utente fa skip
+mentre è in recupero, non hai bisogno di lanciare l'app intera: puoi
+testare il Logic Layer da solo, sostituendo le repository vere con
+delle finte (in inglese si chiamano *mock*). Più veloce, più
+affidabile, più chiaro.
+
+**Secondo: si modifica con meno rischi.** Quando qualcosa va male, di
+solito il problema è in un solo strato. Se il bug è nella schermata di
+login, non c'è nessun motivo che riguardi il database. La separazione
+ti dice subito **dove non guardare**, oltre che dove guardare.
+
+**Terzo: si possono sostituire le tecnologie.** Come nell'analogia del
+ristorante: cambiare fornitore non rompe la cucina. Cambiare backend o
+database non rompe le schermate.
+
+## Organizzazione delle cartelle
+
+Il codice in `lib/` è organizzato per **funzionalità** invece che per
+**tipo**. Significa che tutto quello che riguarda una feature
+(per esempio l'autenticazione) sta in una stessa cartella, divisa
+internamente nei tre strati.
+
+```text
+lib/features/auth/
+├── data/                  ← Data Layer
+│   ├── auth_repository.dart
+│   └── supabase_auth_service.dart
+├── domain/                ← modelli dati (oggetti immutabili)
+│   └── auth_state.dart
+└── presentation/          ← Presentation + Logic
+    ├── auth_notifier.dart      ← Logic (Riverpod)
+    ├── login_screen.dart       ← Presentation
+    ├── signup_screen.dart      ← Presentation
+    └── splash_screen.dart      ← Presentation
+```
+
+L'alternativa sarebbe organizzare per tipo:
+
+```text
+lib/screens/   ← tutte le schermate dell'app
+lib/data/      ← tutte le repository
+lib/notifiers/ ← tutti i notifier
+```
+
+Quest'altra organizzazione ha un problema: per modificare la feature
+"login" devi aprire tre cartelle diverse. Con la nostra organizzazione
+"per feature" tutto sta nella stessa cartella ed è più facile lavorare.
+Si chiama **feature-first architecture** ed è raccomandata dal team
+ufficiale di Flutter.
+
+## Le feature dell'app
+
+Queste sono le sei feature principali di Training Tracker.
+
+| Feature | Cosa fa |
+|---|---|
+| `auth` | Login, signup e logout. Schermate splash che decidono se mandare l'utente al login o alla home. |
+| `library` | Visualizza la libreria condivisa di 30 esercizi. È sola lettura: l'utente non può modificarla. |
+| `workouts` | Creazione, rinomina e cancellazione degli allenamenti. È la feature più "CRUD" del progetto. |
+| `execution` | Il cuore dell'app: la state machine che guida l'utente attraverso le serie. Gestisce gesti, voce, cronometri, recuperi. |
+| `summary` | Schermata finale post-esecuzione con riepilogo dei dati e confronto piano-vs-eseguito. |
+| `history` | Lista delle sessioni passate, con dettaglio per ciascuna. |
+
+## Le componenti trasversali (`core/`)
+
+Alcune cose non appartengono a una sola feature: servono a tutte. Per
+esempio il design system (colori, font), o il riconoscimento vocale (lo
+usano `execution` e in futuro magari altre feature). Queste cose stanno
+in `lib/core/`:
+
+- `core/theme/` — definizione globale dei colori (`#000000` nero,
+  `#FC3D5E` corallo, `#D7FE4A` lime), dei font, e degli stili dei
+  bottoni e delle card.
+- `core/gesture/` — soglie e logica condivisa per riconoscere swipe,
+  long press, tap nelle zone laterali.
+- `core/voice/` — wrapper attorno alla libreria Porcupine per il
+  riconoscimento vocale offline.
+- `core/haptics/` — funzioni per fare vibrare il telefono in modo
+  tipizzato (vibrazione leggera, media, forte).
+- `core/offline_queue/` — il database locale Drift e il *sync worker*
+  che sincronizza con Supabase quando torna la connessione.
+- `core/router/` — la configurazione di go_router con tutte le rotte
+  dell'app e le regole di redirect (per esempio: se l'utente non è
+  loggato, mandalo al login).
+- `core/supabase/` — l'inizializzazione del client Supabase.
+
+## La coda offline: un esempio concreto di architettura ben fatta
+
+Vale la pena soffermarsi un attimo su `core/offline_queue/` perché
+mostra **perché** questa architettura paga.
+
+Il problema: se l'utente sta eseguendo un allenamento e perde
+connessione (succede facilmente in palestre seminterrate), non vogliamo
+che perda i dati. La soluzione è: prima si scrive sul telefono, poi si
+sincronizza col cloud quando si può.
+
+Come è realizzato:
+
+1. Quando l'app deve salvare una serie, chiama una funzione del Logic
+   Layer.
+2. Il Logic Layer chiama il **repository corretto**. Se c'è
+   connessione, parla direttamente con Supabase. Se non c'è, scrive in
+   una tabella `pending_writes` del database locale Drift.
+3. Un *sync worker* (`core/offline_queue/sync_worker.dart`) si attiva
+   automaticamente quando la connessione torna disponibile. Legge la
+   tabella `pending_writes`, prova a sincronizzare con Supabase, e
+   cancella le righe che riesce a inviare.
+
+La cosa importante: la **schermata di esecuzione non sa nulla di tutto
+questo**. Lei chiama `salvaSerie()` e basta. Non importa se i dati
+finiscono in cloud o in coda locale: è il Data Layer a decidere. La
+separazione degli strati ci permette di cambiare la strategia di
+salvataggio senza toccare la UI.
+
+## Riassunto
+
+- L'app è divisa in **tre strati**: Presentation (schermate),
+  Logic (Riverpod), Data (repository).
+- Ogni strato comunica solo con quello immediatamente sotto.
+- Il codice è organizzato **per feature**: ogni funzionalità ha la
+  propria cartella con tutti e tre gli strati al suo interno.
+- Le componenti trasversali (tema, gesti, voce, coda offline) stanno
+  in `lib/core/`.
+- Questa organizzazione rende il codice **testabile**, **modificabile**
+  con meno rischi, e **resiliente ai cambi di tecnologia**.
+
+Nel prossimo capitolo, [Come funziona internamente](/docs/how-it-works),
+vediamo passo passo cosa succede quando l'utente esegue un'azione
+concreta, attraverso tutti e tre gli strati.

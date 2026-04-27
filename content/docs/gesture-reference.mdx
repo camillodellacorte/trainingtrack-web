@@ -1,0 +1,121 @@
+---
+title: Riferimento gesti
+description: Tabella tecnica completa dei gesti riconosciuti dall'app, con soglie esatte di pixel e velocità.
+---
+
+# Riferimento gesti
+
+Questa pagina è un **riferimento tecnico**: elenca tutti i gesti
+supportati da Training Tracker con le loro caratteristiche esatte.
+Per la spiegazione discorsiva di come usarli durante un allenamento,
+vedi [Guida rapida](/docs/quick-start). Per come si inseriscono
+nell'architettura, vedi [Come funziona internamente](/docs/how-it-works).
+
+## Perché gesti grandi?
+
+Tutti i gesti sono stati progettati per essere **eseguibili senza
+guardare lo schermo**, con le mani sudate e in ambienti rumorosi.
+Niente bottoni piccoli, niente menu nidificati: solo movimenti ampi e
+inequivocabili.
+
+Tutti i gesti passano attraverso il widget `GestureDetector` di
+Flutter, wrappato dal nostro `GymGestureDetector` definito in
+`lib/core/gesture/gym_gesture_detector.dart`. Le soglie centralizzate
+sono in `lib/core/gesture/thresholds.dart`.
+
+## Tabella riassuntiva
+
+| Gesto | Schermate | Effetto |
+|---|---|---|
+| Long press 5s | Riepilogo allenamento | Avvia l'esecuzione |
+| Swipe verso l'alto | Esecuzione, Recupero | Start / Avanza serie |
+| Swipe verso il basso | Esecuzione | Stop serie corrente |
+| Swipe destra→sinistra | Esecuzione, Recupero | Skip serie (con motivo opzionale) |
+| Tap nel terzo sinistro | Esecuzione, Recupero | Torna indietro (correzione) |
+
+## Soglie esatte
+
+```dart
+class GestureThresholds {
+  static const double verticalPxDelta = 80;
+  static const double horizontalPxDelta = 80;
+  static const double velocityPxPerSec = 300;
+  static const double leftZoneFraction = 1 / 3;
+  static const double rightZoneFraction = 2 / 3;
+}
+```
+
+**Doppia condizione**. Un gesto è riconosciuto solo se **sia la
+distanza** (delta in pixel) **sia la velocità** sono sopra soglia.
+Questo evita che un movimento naturale del dito durante una sudorazione
+ecceda involontariamente le soglie e attivi un'azione non voluta.
+
+## I gesti uno per uno
+
+### Long press 5 secondi (avvio allenamento)
+
+- **Implementazione**: callback `onLongPressStart` di `GestureDetector`.
+- **Durata**: timer interno di 5 secondi.
+- **Feedback visivo**: anello radiale (CustomPainter) che si riempie
+  attorno al punto di tocco.
+- **Feedback aptico**: `HapticFeedback.lightImpact()` a 1, 2, 3, 4
+  secondi; `HapticFeedback.heavyImpact()` al completamento (5s).
+- **Annullamento**: rilascio del dito prima dei 5 secondi → animazione
+  di svuotamento dell'anello (ease-out, 300ms), nessun errore.
+
+### Swipe verticale (su / giù)
+
+- **Implementazione**: callback `onVerticalDragEnd` di `GestureDetector`.
+- **Riconoscimento swipe su**: `velocity.pixelsPerSecond.dy < -300`
+  **AND** `delta.dy < -80`.
+- **Riconoscimento swipe giù**: `velocity.pixelsPerSecond.dy > 300`
+  **AND** `delta.dy > 80`.
+- **Feedback aptico**: `HapticFeedback.lightImpact()` su match.
+
+### Swipe orizzontale destra→sinistra (skip serie)
+
+- **Implementazione**: callback `onHorizontalDragEnd`.
+- **Riconoscimento**: `velocity.pixelsPerSecond.dx < -300` **AND**
+  `delta.dx < -80`.
+- **Effetto**: apre `showModalBottomSheet` con campo testo per
+  motivare lo skip. Bottoni: *Salta* (corallo) e *Annulla* (grigio).
+  Il campo testo è opzionale.
+
+### Tap nel terzo sinistro (torna indietro)
+
+- **Implementazione**: callback `onTapUp` con
+  `globalPosition.dx < screenWidth * 1/3`.
+- **Effetto**: pop dello stack di stati gestito dal notifier
+  Riverpod, ripristinando i dati eventualmente già inseriti.
+
+### Tap nel terzo destro
+
+Riservato per espansioni future. Attualmente non ha azione associata.
+
+## Dead zone attorno ai bottoni
+
+I bottoni espliciti (per esempio *Salva*, *Annulla* nei dialog) hanno
+una **dead zone** di 16 pt di padding in cui il `GestureDetector` di
+contenuto è disabilitato. Serve a evitare che un tap su un bottone
+venga interpretato come tap nella zona di correzione.
+
+## Priorità fra gesti concorrenti
+
+Un long press in corso **blocca** tutti gli altri gesti. Mentre uno
+swipe drag è attivo, il tap è disabilitato. Queste regole sono
+implementate dal sistema di `GestureArenaTeam` di Flutter, che risolve
+i conflitti fra gesture detector concorrenti.
+
+## Feedback aptico tipizzato
+
+Ogni gesto valido attiva un feedback tattile, definito in
+`lib/core/haptics/haptics_service.dart`:
+
+| Tipo | Quando |
+|---|---|
+| `HapticFeedback.lightImpact()` | Tap e swipe normali |
+| `HapticFeedback.mediumImpact()` | Riconoscimento di un comando vocale |
+| `HapticFeedback.heavyImpact()` | Long-press completato, fine serie a tempo |
+
+Il feedback aptico è importante: dà conferma all'utente che il gesto è
+stato riconosciuto, anche senza guardare lo schermo o sentire un suono.

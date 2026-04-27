@@ -1,0 +1,431 @@
+---
+title: Modello dati
+description: Le tabelle del database di Training Tracker, spiegate una per una con esempi concreti. Cos'è una chiave primaria, cos'è una chiave esterna, perché certi campi esistono.
+---
+
+# Modello dati
+
+In questo capitolo guardiamo **come sono organizzati i dati** dentro
+il database di Training Tracker. Partiamo dai concetti base (cos'è
+una tabella, cos'è una chiave) e arriviamo a vedere lo schema
+completo, tabella per tabella.
+
+## Concetti base prima di partire
+
+Il database di Training Tracker è un **database relazionale**, gestito
+da PostgreSQL. Vediamo i tre concetti fondamentali.
+
+### Cos'è una tabella
+
+Una tabella è una griglia con **righe** e **colonne**, esattamente come
+un foglio Excel. Ogni colonna ha un nome (`id`, `name`, `created_at`,
+...) e un tipo di dato (numero intero, testo, data, ...). Ogni riga è
+un **record**, cioè un singolo "elemento" di quella categoria.
+
+Esempio della tabella `exercises`:
+
+| `id`              | `name`        | `default_section` | `measure_type` |
+|-------------------|---------------|-------------------|----------------|
+| `a1b2c3...`       | Squat         | legs              | reps           |
+| `d4e5f6...`       | Plank         | core              | time           |
+| `g7h8i9...`       | Corsa         | cardio            | distance       |
+
+Ogni riga è un esercizio. Ogni colonna è un attributo dell'esercizio.
+
+### Cos'è una chiave primaria (`primary key`)
+
+Ogni tabella ha bisogno di un modo per **distinguere univocamente**
+una riga da un'altra. La chiave primaria è la colonna (o l'insieme di
+colonne) che fa questo lavoro. In Training Tracker la chiave primaria
+di tutte le tabelle è `id`, di tipo `uuid`.
+
+**Cos'è un UUID?** È un identificatore unico universale, una stringa
+di 36 caratteri come `a1b2c3d4-e5f6-7890-abcd-ef1234567890`. Ha due
+proprietà importanti:
+
+- **Unicità**: la probabilità di generare due UUID uguali è
+  praticamente zero (sono `2^122` combinazioni possibili).
+- **Indipendenza**: ogni UUID è generato a caso, non c'è bisogno di
+  chiedere al database "qual è il prossimo numero libero?". Questo
+  permette di **generare ID anche offline**, cosa fondamentale per la
+  nostra coda di scritture offline (vedi
+  [Architettura](/docs/architecture)).
+
+In Postgres lo generiamo con la funzione `gen_random_uuid()`, scritta
+direttamente nel `default` della colonna.
+
+### Cos'è una chiave esterna (`foreign key`)
+
+Una chiave esterna è una colonna che **fa riferimento** alla chiave
+primaria di un'altra tabella. Crea una "relazione" fra le due tabelle.
+
+Esempio: la tabella `workouts` ha una colonna `user_id` che è una
+chiave esterna verso la tabella `auth.users` (gestita da Supabase). Se
+una riga in `workouts` ha `user_id = a1b2c3...`, significa che
+quell'allenamento appartiene all'utente con quell'`id` in `auth.users`.
+
+In SQL si scrive così:
+
+```sql
+user_id uuid not null references auth.users(id) on delete cascade
+```
+
+La parte `on delete cascade` è importantissima: dice "se cancelli un
+utente da `auth.users`, cancella automaticamente anche tutti i suoi
+workout". Senza questa regola si rischierebbe di avere righe
+"orfane" (workout che fanno riferimento a un utente che non esiste
+più).
+
+### Cos'è un vincolo `CHECK`
+
+Un `CHECK` è una regola che il database fa rispettare automaticamente
+per ogni riga inserita. Se provi a inserire una riga che viola la
+regola, il database rifiuta l'operazione. È un meccanismo di sicurezza
+contro i dati invalidi.
+
+Esempio:
+
+```sql
+rest_seconds int not null default 90 check (rest_seconds >= 0)
+```
+
+Significa: la colonna `rest_seconds` non può mai essere negativa.
+
+Ora che abbiamo le basi, vediamo lo schema completo.
+
+## Lo schema in colpo d'occhio
+
+Il database di Training Tracker ha **sette tabelle**, organizzate in
+due famiglie:
+
+**Famiglia A — Pianificazione** (cosa l'utente *vuole* fare):
+1. `exercises` — la libreria condivisa di esercizi
+2. `workouts` — gli allenamenti creati dall'utente
+3. `sections` — le sezioni dentro un allenamento
+4. `workout_exercises` — gli esercizi dentro una sezione
+5. `planned_sets` — le serie pianificate per ogni esercizio
+
+**Famiglia B — Storico** (cosa l'utente ha *davvero* fatto):
+6. `workout_sessions` — le sessioni di allenamento eseguite
+7. `executed_sets` — le serie effettivamente svolte
+
+```mermaid
+erDiagram
+  auth_users ||--o{ workouts : possiede
+  auth_users ||--o{ workout_sessions : esegue
+  workouts ||--o{ sections : contiene
+  sections ||--o{ workout_exercises : contiene
+  workout_exercises }o--|| exercises : riferisce
+  workout_exercises ||--o{ planned_sets : definisce
+  workout_sessions ||--o{ executed_sets : registra
+  planned_sets ||--o{ executed_sets : "idealmente fatta come"
+```
+
+Lettura rapida: ogni utente possiede zero o più `workouts`. Ogni
+workout contiene zero o più `sections`. Ogni section contiene zero o
+più `workout_exercises`, e così via. La notazione `||--o{` è ER:
+"uno-a-zero-o-molti".
+
+## Tabella per tabella
+
+### 1. `exercises` — La libreria condivisa
+
+```sql
+create table exercises (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  default_section text not null check (default_section in
+    ('warmup', 'chest', 'legs', 'back', 'core', 'stretching', 'cardio')),
+  measure_type text not null check (measure_type in ('reps', 'time', 'distance')),
+  execution_description text not null,
+  execution_notes text,
+  created_at timestamptz not null default now()
+);
+```
+
+**A cosa serve.** È la libreria di trenta esercizi pre-caricati che
+l'utente sceglie quando costruisce un allenamento. È **condivisa**:
+tutti gli utenti vedono gli stessi esercizi, e nessun utente può
+modificarla.
+
+**Campi importanti:**
+
+- `name`: nome dell'esercizio (es. "Panca Piana", "Squat").
+- `default_section`: la categoria suggerita di sezione in cui
+  l'esercizio andrebbe inserito. Il `CHECK` limita i valori a 7
+  categorie predefinite.
+- `measure_type`: come si misura l'esercizio. Tre valori possibili:
+  `reps` (ripetizioni), `time` (secondi), `distance` (metri).
+- `execution_description`: testo che spiega come fare l'esercizio
+  correttamente.
+- `execution_notes`: campo opzionale per consigli o avvertenze (può
+  essere `null`).
+
+**Sicurezza.** Solo gli utenti **autenticati** possono leggere questa
+tabella. Nessuno può scriverla dall'app: gli inserimenti avvengono
+una volta sola via `supabase/seed.sql`.
+
+### 2. `workouts` — Gli allenamenti dell'utente
+
+```sql
+create table workouts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  created_at timestamptz not null default now()
+);
+```
+
+**A cosa serve.** Ogni riga è un "modello" di allenamento creato
+dall'utente. Per esempio "Push Day" o "Allenamento Petto e Tricipiti".
+
+**Campi importanti:**
+
+- `user_id`: chiave esterna verso `auth.users`. Identifica chi è il
+  proprietario di questo workout. Grazie a questo campo possiamo dire
+  con certezza "questo workout appartiene all'utente X" e applicare
+  le regole di sicurezza (vedi [Sicurezza e privacy](/docs/security-privacy)).
+- `name`: il nome dato dall'utente.
+- `created_at`: data e ora di creazione, utile per ordinare la lista
+  con i più recenti in cima.
+
+### 3. `sections` — Le sezioni di un allenamento
+
+```sql
+create table sections (
+  id uuid primary key default gen_random_uuid(),
+  workout_id uuid not null references workouts(id) on delete cascade,
+  name text not null,
+  color_hue int not null check (color_hue between 0 and 360),
+  order_index int not null,
+  created_at timestamptz not null default now()
+);
+```
+
+**A cosa serve.** Una sezione è un raggruppamento logico di esercizi
+all'interno di un allenamento. Per esempio "Riscaldamento", "Petto",
+"Stretching".
+
+**Campi importanti:**
+
+- `workout_id`: chiave esterna al workout padre. Se cancelli il
+  workout, le sue sezioni sono cancellate a cascata.
+- `name`: il nome della sezione (es. "Petto").
+- `color_hue`: un numero da 0 a 360 che codifica il colore della
+  sezione nel modello HSL (Hue Saturation Lightness). Permette
+  all'app di derivare automaticamente sia una versione tenue (per i
+  riscaldamenti) che una versione satura (per le serie allenanti) del
+  colore scelto.
+- `order_index`: numero che indica in quale posizione mostrare la
+  sezione. Permette all'utente di riordinare le sezioni.
+
+### 4. `workout_exercises` — Gli esercizi dentro una sezione
+
+```sql
+create table workout_exercises (
+  id uuid primary key default gen_random_uuid(),
+  section_id uuid not null references sections(id) on delete cascade,
+  exercise_id uuid not null references exercises(id),
+  order_index int not null,
+  rest_seconds int not null default 90 check (rest_seconds >= 0),
+  created_at timestamptz not null default now()
+);
+```
+
+**A cosa serve.** Questa tabella **collega** un esercizio della
+libreria (`exercises`) a una specifica sezione di un workout
+(`sections`). È quello che in modellazione database si chiama una
+"tabella di associazione" o "tabella ponte".
+
+**Campi importanti:**
+
+- `section_id`: la sezione in cui questo esercizio sta.
+- `exercise_id`: l'esercizio della libreria a cui questa riga si
+  riferisce.
+- `order_index`: posizione nella lista degli esercizi della sezione.
+- `rest_seconds`: tempo di recupero **dopo** ogni serie di questo
+  esercizio.
+
+**Perché non mettiamo l'esercizio direttamente?** Perché un esercizio
+(es. "Squat") può comparire in tanti workout diversi e in tante
+sezioni diverse. Memorizzare il suo nome e la sua descrizione una
+volta sola in `exercises` e referenziarlo da `workout_exercises`
+elimina ogni duplicazione: se un giorno aggiorniamo la descrizione di
+"Squat", l'aggiornamento si propaga automaticamente in tutti i
+workout che lo usano. Questa è una proprietà fondamentale dei
+database relazionali, si chiama **normalizzazione**.
+
+### 5. `planned_sets` — Le serie pianificate
+
+```sql
+create table planned_sets (
+  id uuid primary key default gen_random_uuid(),
+  workout_exercise_id uuid not null references workout_exercises(id) on delete cascade,
+  order_index int not null,
+  is_warmup boolean not null default false,
+  target_reps int,
+  target_seconds int,
+  target_meters int,
+  target_load_kg numeric(6,2),
+  created_at timestamptz not null default now(),
+  check (
+    (target_reps is not null)::int +
+    (target_seconds is not null)::int +
+    (target_meters is not null)::int = 1
+  )
+);
+```
+
+**A cosa serve.** Ogni riga è una serie pianificata di un esercizio.
+Per esempio "Squat: 4 serie da 10 ripetizioni con 80kg" si traduce in
+**quattro righe** in `planned_sets`, ognuna con `target_reps = 10` e
+`target_load_kg = 80`.
+
+**Campi importanti:**
+
+- `is_warmup`: vero/falso per indicare se è una serie di
+  riscaldamento.
+- `target_reps`, `target_seconds`, `target_meters`: l'obiettivo della
+  serie. Sono **mutuamente esclusivi**: solo uno dei tre è popolato,
+  in base al `measure_type` dell'esercizio.
+- `target_load_kg`: opzionale, il carico previsto in chili.
+
+**Il CHECK più interessante del progetto.** L'ultima riga del `create
+table` è una regola che dice: di questi tre campi (`target_reps`,
+`target_seconds`, `target_meters`), **esattamente uno** deve essere
+non-null. Se l'app prova a inserire una serie con due obiettivi
+contemporaneamente, oppure con nessuno, il database rifiuta. Questo
+ci protegge da bug della UI.
+
+### 6. `workout_sessions` — Le sessioni eseguite
+
+```sql
+create table workout_sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  workout_id uuid references workouts(id) on delete set null,
+  workout_name_snapshot text not null,
+  started_at timestamptz not null default now(),
+  completed_at timestamptz,
+  total_duration_seconds int,
+  total_volume_kg numeric(10,2),
+  created_at timestamptz not null default now()
+);
+```
+
+**A cosa serve.** Ogni riga è una sessione di allenamento avviata
+dall'utente. Si distingue dalla famiglia "pianificazione" perché qui
+si parla di un **evento accaduto**, non di un modello.
+
+**Campi importanti:**
+
+- `workout_id`: la chiave esterna verso il workout di origine. Però
+  qui c'è una particolarità: è **nullable**. Cioè può essere `null`.
+  Perché? Perché se l'utente cancella il workout *dopo* aver fatto
+  delle sessioni, non vogliamo cancellare anche lo storico. Si usa
+  `on delete set null` per "scollegare" la sessione senza cancellarla.
+- `workout_name_snapshot`: una **copia statica** del nome del workout
+  al momento della sessione. Anche se il workout viene rinominato o
+  cancellato, qui resta il nome di allora. Si chiama "snapshot"
+  perché è una fotografia: cattura un valore in un momento e lo
+  congela.
+- `completed_at`: la data di fine. Resta `null` mentre la sessione è
+  in corso.
+- `total_duration_seconds`, `total_volume_kg`: aggregati che vengono
+  calcolati al termine della sessione.
+
+### 7. `executed_sets` — Le serie effettivamente fatte
+
+```sql
+create table executed_sets (
+  id uuid primary key default gen_random_uuid(),
+  session_id uuid not null references workout_sessions(id) on delete cascade,
+  planned_set_id uuid references planned_sets(id) on delete set null,
+  exercise_name_snapshot text not null,
+  section_name_snapshot text not null,
+  is_warmup boolean not null default false,
+  target_reps int,
+  target_seconds int,
+  target_meters int,
+  target_load_kg numeric(6,2),
+  actual_reps int,
+  actual_seconds int,
+  actual_meters int,
+  actual_load_kg numeric(6,2),
+  note text,
+  feedback text,
+  is_skipped boolean not null default false,
+  skip_reason text,
+  executed_at timestamptz not null default now()
+);
+```
+
+**A cosa serve.** Ogni riga è una **serie effettivamente eseguita** (o
+saltata) dall'utente durante una sessione.
+
+**La distinzione fondamentale: `target_*` vs `actual_*`.** I campi
+`target_*` ricopiano l'obiettivo che l'utente aveva pianificato. I
+campi `actual_*` registrano cosa l'utente ha **davvero** fatto. Per
+esempio:
+
+- `target_reps = 10`, `actual_reps = 8` → l'utente puntava a 10 ripetizioni
+  ma ne ha fatte solo 8.
+- `target_load_kg = 80`, `actual_load_kg = 75` → l'utente aveva pianificato
+  80 kg, ma ne ha sollevati solo 75.
+
+Questo doppio set di campi permette il **confronto piano-vs-eseguito**
+nel resoconto finale.
+
+**Campi snapshot.** Anche qui ci sono `exercise_name_snapshot` e
+`section_name_snapshot`. Sono congelati al momento dell'esecuzione,
+così lo storico resta leggibile anche se in seguito vengono cancellati
+gli oggetti originali.
+
+**Skip.** Se la serie è stata saltata, `is_skipped = true`, i campi
+`actual_*` restano `null`, e `skip_reason` contiene il motivo che
+l'utente ha eventualmente scritto.
+
+## Perché tanti "snapshot"?
+
+I campi `*_snapshot` (in `workout_sessions` e `executed_sets`)
+duplicano dati che già esistono altrove. È una scelta deliberata.
+
+Lo storico dell'utente deve essere **immutabile**: se la prossima
+settimana cancello l'allenamento "Push Day", non voglio che la mia
+sessione di tre mesi fa diventi inutilizzabile, perdendo nome
+dell'allenamento e degli esercizi.
+
+In termini tecnici, abbiamo deliberatamente **denormalizzato** una
+parte dello schema (cioè duplicato i dati) per garantire l'immutabilità
+dello storico. È un classico trade-off in modellazione database.
+
+## Sicurezza dei dati: cenni
+
+Il modello dati da solo non basta a garantire la privacy: bisogna
+anche dire al database **chi può leggere e scrivere cosa**. In
+Training Tracker tutte le tabelle hanno regole di **Row Level
+Security** (RLS) che impongono "puoi vedere solo le tue righe".
+
+Per esempio, su `workouts` c'è una regola che dice "puoi leggere /
+modificare / cancellare solo le righe dove `user_id = auth.uid()`",
+dove `auth.uid()` è una funzione di Supabase che restituisce l'`id`
+dell'utente attualmente loggato.
+
+Approfondimento completo nel capitolo
+[Sicurezza e privacy](/docs/security-privacy).
+
+## Riassunto
+
+- Sette tabelle, divise in pianificazione (`exercises`, `workouts`,
+  `sections`, `workout_exercises`, `planned_sets`) e storico
+  (`workout_sessions`, `executed_sets`).
+- Chiavi primarie sono UUID generati casualmente (lavoro offline,
+  zero collisioni).
+- Chiavi esterne con `on delete cascade` per pulizia automatica
+  quando si cancella un padre.
+- Vincolo CHECK su `planned_sets` per garantire che la serie abbia
+  esattamente un tipo di obiettivo.
+- Campi snapshot per preservare lo storico anche se i dati di
+  origine vengono modificati o cancellati.
+- Row Level Security su tutte le tabelle: l'utente vede solo i
+  propri dati.

@@ -1,0 +1,15 @@
+{
+  "title": "Documentazione",
+  "pages": [
+    "index",
+    "quick-start",
+    "architecture",
+    "how-it-works",
+    "data-model",
+    "tech-stack",
+    "security-privacy",
+    "gesture-reference",
+    "voice-reference",
+    "exam-faq"
+  ]
+}

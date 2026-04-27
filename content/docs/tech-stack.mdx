@@ -1,0 +1,322 @@
+---
+title: Stack tecnologico
+description: Tutte le tecnologie usate in Training Tracker, spiegate dall'inizio. Cos'è ognuna, a cosa serve, e perché l'abbiamo scelta.
+---
+
+# Stack tecnologico
+
+Training Tracker è composto da molte tecnologie diverse messe insieme.
+In questo capitolo le passiamo in rassegna **una per una**: cos'è,
+a cosa serve nel nostro progetto, e perché l'abbiamo scelta. Questo è
+materiale d'oro per l'interrogazione, perché il professore quasi
+sicuramente chiederà cose del tipo *"perché avete usato Supabase e non
+Firebase?"* o *"cos'è esattamente Riverpod?"*.
+
+Prima però chiariamo due termini che continueranno a tornare.
+
+## Due termini chiave
+
+**Framework** — Un framework è un insieme di codice già scritto da altri
+che ti mette a disposizione delle "fondamenta" per costruire la tua
+applicazione. La differenza con una "libreria" è che il framework
+**chiama il tuo codice**, non viceversa: tu scrivi i pezzi che ti
+interessano, lui orchestra il tutto. Flutter e Next.js sono framework.
+
+**SDK** — Sigla di *Software Development Kit*. È sostanzialmente un
+"kit di strumenti per sviluppatori" fornito da chi crea una piattaforma
+o un servizio. Per esempio Supabase fornisce un SDK per Flutter
+(`supabase_flutter`) che permette al nostro codice Dart di parlare con
+i loro server senza dover scrivere a mano richieste HTTP e parsing JSON.
+
+Adesso entriamo nel vivo.
+
+---
+
+## Le tecnologie dell'app Flutter
+
+### Flutter (e Dart)
+
+**Cos'è.** Flutter è un framework per costruire applicazioni mobili
+sviluppato da Google. Il linguaggio di programmazione che si usa con
+Flutter si chiama **Dart**, ed è anch'esso di Google. Dart assomiglia
+a Java, JavaScript e C# ma è più moderno e tipizzato in modo robusto.
+
+**A cosa serve nel progetto.** Flutter è il "guscio" dell'app: tutto il
+codice in `lib/` è scritto in Dart usando widget di Flutter.
+
+**Perché l'abbiamo scelta.**
+
+1. È un **requisito esplicito** del progetto scolastico (assegnato dal
+   professore), insieme all'uso del microfono e del GestureDetector.
+2. Permette di scrivere **una volta sola** il codice e ottenere
+   un'app sia per Android che per iOS. Risparmia tantissimo lavoro
+   rispetto a scrivere due app native separate (una in Kotlin per
+   Android, una in Swift per iOS).
+3. La sua filosofia "tutto è un widget" rende l'interfaccia molto
+   componibile: ogni elemento (un bottone, una lista, una schermata
+   intera) è un mattoncino che si combina con gli altri.
+
+**Alternative considerate.** L'alternativa principale è **React Native**
+(framework di Meta basato su JavaScript). Flutter ha il vantaggio di
+prestazioni più costanti perché compila il codice direttamente in
+linguaggio nativo, mentre React Native usa un *bridge* tra JavaScript
+e nativo che può essere un collo di bottiglia.
+
+### Riverpod
+
+**Cos'è.** Riverpod è una **libreria di state management** per Flutter.
+Lo "stato" sono tutte le informazioni che cambiano nel tempo durante
+l'uso dell'app: chi è loggato, quale schermata è aperta, qual è il
+valore attuale del cronometro, quanti secondi mancano alla fine del
+recupero, e così via.
+
+**A cosa serve nel progetto.** Senza una libreria di state management,
+queste informazioni dovrebbero essere passate manualmente da un widget
+all'altro, e il codice diventa rapidamente ingestibile. Riverpod
+introduce il concetto di **provider**: oggetti centralizzati che
+contengono lo stato e che i widget possono "ascoltare". Quando lo
+stato cambia, i widget che lo ascoltano si ridisegnano da soli.
+
+**Perché l'abbiamo scelta.**
+
+1. È **type-safe a tempo di compilazione**: se sbagli a scrivere il
+   nome di un provider, il compilatore te lo dice subito, non a
+   runtime.
+2. È **testabile** facilmente: puoi sostituire un provider con uno
+   finto durante i test.
+3. È raccomandato dal team Flutter come evoluzione moderna del
+   pacchetto `Provider`.
+
+**Alternative considerate.**
+- `setState` (incluso in Flutter base) — troppo basico per un'app
+  con tante schermate che condividono dati.
+- `Provider` — il predecessore di Riverpod, più semplice ma con
+  meno garanzie a compile-time.
+- `BLoC` (Business Logic Component) — pattern molto strutturato,
+  potente ma con tantissimo *boilerplate* (codice ripetitivo da
+  scrivere ogni volta).
+
+### go_router
+
+**Cos'è.** Una libreria che gestisce la **navigazione** tra le
+schermate dell'app, cioè il fatto di passare dalla schermata di login
+alla home, dalla home all'esecuzione di un allenamento, e così via.
+
+**A cosa serve nel progetto.** Configura tutte le rotte dell'app
+(`/login`, `/home`, `/workout/:id`, ...) in un unico file
+(`lib/core/router/app_router.dart`) e gestisce regole di redirect
+basate sull'autenticazione: per esempio, se l'utente non è loggato e
+prova ad accedere a una rotta protetta, viene automaticamente mandato
+al login.
+
+**Perché l'abbiamo scelta.** È mantenuta dallo stesso team di Flutter
+ed è la scelta standard per la navigazione "dichiarativa" (in cui le
+rotte sono dichiarate una volta sola, come fa anche il sistema di
+routing di Next.js).
+
+### Supabase (e l'SDK supabase_flutter)
+
+**Cos'è Supabase.** Supabase è un servizio cloud nella categoria
+**Backend-as-a-Service** (BaaS): in pratica ti dà già pronti tutti i
+"pezzi da server" di un'applicazione, senza che tu debba scriverli da
+zero. I pezzi principali che offre sono:
+
+- **Database**: una istanza di **PostgreSQL** (uno dei database
+  relazionali più solidi e usati al mondo) gestita da loro. Tu
+  definisci le tabelle, loro le ospitano.
+- **Authentication**: gestione utenti (signup, login, recupero
+  password, reset email).
+- **Storage**: per salvare file e immagini (non lo usiamo nel nostro
+  progetto).
+- **Realtime**: per ricevere notifiche live di modifiche al database
+  (non lo usiamo).
+- **Edge Functions**: per eseguire codice serverless (non lo usiamo).
+
+**`supabase_flutter`** è invece l'SDK che permette al nostro codice
+Dart di comunicare con il server Supabase: ci dà funzioni come
+`supabase.auth.signUp(...)` o `supabase.from('workouts').select()` che
+nascondono tutta la complessità della comunicazione HTTP.
+
+**A cosa serve nel progetto.** Tutta la persistenza cloud passa da
+Supabase: utenti, allenamenti, sessioni eseguite, libreria esercizi.
+
+**Perché l'abbiamo scelto.**
+
+1. **PostgreSQL è un database relazionale serio**, non un database a
+   documenti. I nostri dati hanno relazioni complesse (un workout ha
+   delle sezioni, ogni sezione ha degli esercizi, ogni esercizio ha
+   delle serie) che si modellano molto meglio in SQL.
+2. **Row Level Security** (RLS) di Postgres ci permette di scrivere
+   regole di sicurezza direttamente nel database. Non dobbiamo
+   ricontrollare manualmente in ogni endpoint del backend "questo
+   utente ha il permesso di vedere quel dato?". Ne parliamo a lungo
+   nel capitolo [Sicurezza e privacy](/docs/security-privacy).
+3. **Setup velocissimo**: non abbiamo dovuto installare nessun server,
+   nessun database, nessun gestore di autenticazione. Bastava un
+   account.
+
+**Alternative considerate.**
+- **Firebase** (di Google) — il principale concorrente di Supabase.
+  Usa però **Firestore**, un database non-relazionale a documenti, che
+  per il nostro modello dati relazionale sarebbe stato meno adatto.
+  Inoltre Firebase si fa pagare in base alle letture/scritture e i
+  costi possono crescere imprevedibilmente.
+- **Backend custom in Node.js o Python con un proprio database** —
+  scartato perché avremmo dovuto scrivere noi tutto il codice di
+  autenticazione e sicurezza, con tempi e rischi enormi.
+
+### Porcupine (porcupine_flutter)
+
+**Cos'è.** Porcupine è una libreria per il **wake-word detection**, cioè
+il riconoscimento di parole chiave specifiche pronunciate ad alta voce.
+È sviluppata da Picovoice. Funziona **completamente offline**: non
+manda nulla a un server remoto.
+
+**A cosa serve nel progetto.** Quando l'utente è in fase di esecuzione
+di un allenamento, l'app ascolta in continuazione il microfono. Se
+l'utente dice "**start**" o "**stop**", Porcupine lo riconosce e
+segnala l'evento al Logic Layer, che reagisce di conseguenza.
+
+**Perché l'abbiamo scelta.**
+
+1. **Funziona offline**: nessuna latenza dovuta a richieste internet.
+   In palestra spesso la connessione è lenta o assente.
+2. **Privacy**: l'audio non lascia mai il telefono. È un punto
+   importante: usare un servizio come Google Speech-to-Text avrebbe
+   significato mandare al loro server tutto quello che il microfono
+   sente.
+3. **Latenza minima**: il riconoscimento è praticamente istantaneo
+   (`<100ms`).
+
+**Alternative considerate.**
+- `speech_to_text` (online, basato su API Google) — più potente
+  perché capisce frasi intere, ma richiede internet e ha latenza alta
+  (1-2 secondi). Lo abbiamo tenuto come piano di riserva nel caso in
+  cui Porcupine non si fosse comportato bene.
+
+### Drift (con SQLite)
+
+**Cos'è.** Drift è una libreria Dart che fornisce un'interfaccia
+**type-safe** sopra **SQLite**. SQLite è un piccolo database
+relazionale che vive direttamente all'interno dell'app, senza bisogno
+di un server: i dati sono salvati in un file dentro lo storage del
+telefono.
+
+**A cosa serve nel progetto.** Realizza la **coda offline**. Quando
+l'app deve salvare qualcosa su Supabase ma non c'è connessione, scrive
+in una tabella `pending_writes` di SQLite. Un *sync worker*
+(`core/offline_queue/sync_worker.dart`) tenterà la sincronizzazione
+appena la rete tornerà disponibile.
+
+**Perché l'abbiamo scelto.**
+
+1. **SQLite è già integrato** in Android e iOS, quindi non serve
+   installare alcun motore di database.
+2. **Drift è type-safe**: definisci lo schema delle tabelle in Dart,
+   il compilatore controlla che le query siano corrette.
+3. **Robustezza**: SQLite è uno dei pezzi software più testati al
+   mondo (gira sui telefoni di miliardi di persone, sui browser, sugli
+   aerei...).
+
+### Le altre librerie minori
+
+- **`connectivity_plus`** — segnala in tempo reale se il telefono ha
+  o non ha connessione internet, così il sync worker sa quando
+  attivarsi.
+- **`flutter_animate`** — API dichiarativa per le animazioni. Permette
+  di scrivere `Text("Ciao").animate().fadeIn()` invece di gestire
+  manualmente l'`AnimationController`.
+- **`freezed` + `json_serializable`** — generano automaticamente codice
+  per i modelli dati immutabili e per la conversione da/verso JSON,
+  riducendo enormemente il codice ripetitivo.
+- **`permission_handler`** — gestisce la richiesta di permessi runtime
+  ad Android (in particolare il permesso `RECORD_AUDIO` per il
+  microfono).
+
+---
+
+## Le tecnologie del backend (Supabase)
+
+Lato server non c'è codice nostro: usiamo i servizi gestiti da Supabase.
+Tutta la "configurazione" del backend è espressa come **migrazioni
+SQL** nella cartella `supabase/migrations/`.
+
+| Componente | Tecnologia |
+|---|---|
+| Autenticazione | Supabase Auth (email + password) |
+| Database | PostgreSQL 15 |
+| Sicurezza | Row Level Security con policy separate per `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| Gestione schema | Supabase CLI (comandi `supabase migration new` e `supabase db push`) |
+
+---
+
+## Le tecnologie del sito (questa documentazione)
+
+Il sito che stai leggendo è realizzato con uno **stack web moderno**.
+
+### Next.js
+
+**Cos'è.** Next.js è un framework basato su **React** (la libreria di
+Meta per costruire interfacce web). Aggiunge a React tutto quello che
+serve per fare un sito completo: server rendering, routing basato su
+file, ottimizzazione automatica delle immagini, etc.
+
+**Perché l'abbiamo scelto.** Si integra perfettamente con Vercel (la
+piattaforma di hosting che usiamo) ed è la base su cui Fumadocs è
+costruito.
+
+### Tailwind CSS
+
+**Cos'è.** Tailwind è una libreria CSS "utility-first": invece di
+scrivere classi CSS personalizzate con regole come `.button { padding:
+8px; background: red; }`, applichi direttamente classi predefinite tipo
+`p-2 bg-red-500` direttamente sull'elemento HTML.
+
+**Perché l'abbiamo scelto.** Sviluppo veloce, dimensione finale del CSS
+ridotta automaticamente (Tailwind genera solo le classi che usi
+davvero), nessun rischio di "CSS spaghetti" perché non ci sono fogli
+di stile globali.
+
+### Fumadocs
+
+**Cos'è.** Una libreria per costruire siti di documentazione tecnica
+basata su Next.js. Trasforma file `.mdx` (Markdown + React) in pagine
+con sidebar, ricerca e indice automatico.
+
+**Perché l'abbiamo scelta.** Setup leggero, integrazione nativa con
+Next.js App Router, ottimo supporto per blocchi di codice, diagrammi
+Mermaid, e componenti React custom dentro Markdown.
+
+### Vercel
+
+**Cos'è.** Vercel è la piattaforma di hosting creata dagli stessi
+autori di Next.js. Si collega a una repository GitHub e ad ogni push
+ricostruisce e ripubblica il sito.
+
+**Perché l'abbiamo scelta.** Deploy automatico, gratuita per progetti
+piccoli, ottimizzata per Next.js. È il modo più semplice di pubblicare
+un sito Next.js.
+
+---
+
+## Riassunto
+
+| Categoria | Tecnologia | Ruolo nel progetto |
+|---|---|---|
+| **App** | Flutter / Dart | Framework e linguaggio |
+| App | Riverpod | Gestione dello stato |
+| App | go_router | Navigazione |
+| App | Drift / SQLite | Database locale (coda offline) |
+| App | Porcupine | Riconoscimento vocale offline |
+| **Backend** | Supabase | Backend-as-a-Service (auth + DB) |
+| Backend | PostgreSQL | Database relazionale |
+| Backend | Row Level Security | Regole di sicurezza dei dati |
+| **Web** | Next.js | Framework del sito |
+| Web | Tailwind CSS | Stili |
+| Web | Fumadocs | Sistema di documentazione |
+| Web | Vercel | Hosting |
+
+Ognuna di queste tecnologie è stata scelta con un motivo preciso: nel
+prossimo capitolo, [Come funziona internamente](/docs/how-it-works),
+vediamo concretamente come collaborano fra loro durante l'uso reale
+dell'app.
